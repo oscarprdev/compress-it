@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 
 	"github.com/oscarprdev/compress-it/backend/internal/compress"
@@ -14,10 +15,17 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8080", "address to listen on")
-	static := flag.String("static", "../frontend/dist", "built frontend to serve (empty to disable)")
-	maxMB := flag.Int64("max-mb", 1024, "max upload size in MB")
-	quality := flag.Int("quality", 75, "image quality from 1 to 100 (JPEG, WebP and AVIF)")
+	// Hosts like Railway set PORT and expect the app on every interface.
+	defaultAddr := "127.0.0.1:8080"
+	if port := os.Getenv("PORT"); port != "" {
+		defaultAddr = "0.0.0.0:" + port
+	}
+
+	// Flags win over environment variables, which win over the defaults.
+	addr := flag.String("addr", defaultAddr, "address to listen on (env PORT)")
+	static := flag.String("static", envString("STATIC_DIR", "../frontend/dist"), "built frontend to serve, empty to disable (env STATIC_DIR)")
+	maxMB := flag.Int64("max-mb", int64(envInt("MAX_MB", 1024)), "max upload size in MB (env MAX_MB)")
+	quality := flag.Int("quality", envInt("QUALITY", 75), "image quality from 1 to 100 for JPEG, WebP and AVIF (env QUALITY)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -52,4 +60,18 @@ func main() {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+func envString(key, fallback string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		return v
+	}
+	return fallback
+}
+
+func envInt(key string, fallback int) int {
+	if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
+		return n
+	}
+	return fallback
 }
