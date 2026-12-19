@@ -12,13 +12,13 @@ A tiny, local-first file compressor. Drop any file, get a lighter version, and d
 | --- | --- |
 | Page | Astro (static) |
 | Client | Vanilla JavaScript (IndexedDB + `fetch`) |
-| Server | Go, standard library only, optional `ffmpeg` |
+| Server | Go, optional `ffmpeg` for video and audio |
 
 ## Formats
 
 | Input | Output formats |
 | --- | --- |
-| JPEG, PNG, GIF | JPEG, PNG, GIF, GZIP, ZIP |
+| JPEG, PNG, GIF, WebP, AVIF | JPEG, PNG, WebP, AVIF, GIF, GZIP, ZIP |
 | Video (mp4, mov, webm, mkv…) | MP4, WEBM, MP3, M4A, GZIP, ZIP |
 | Audio (mp3, wav, flac, m4a…) | MP3, M4A, OGG, GZIP, ZIP |
 | Anything else | GZIP, ZIP |
@@ -27,7 +27,7 @@ Video and audio need `ffmpeg` on your `PATH` (`brew install ffmpeg`). Without it
 
 ## Run it
 
-Requirements: Go 1.21+, Node 22.23+.
+Requirements: Go 1.25+ (older Go 1.21+ installs download it automatically), Node 22.23+.
 
 ```sh
 make install   # frontend dependencies
@@ -40,7 +40,9 @@ Or build a single local app served by Go:
 make start     # http://127.0.0.1:8080
 ```
 
-Server flags: `-addr`, `-static`, `-max-mb` (default 1024), `-jpeg-quality` (default 75).
+Server flags: `-addr`, `-static`, `-max-mb` (default 1024), `-quality` (default 75, used by JPEG, WebP and AVIF).
+
+WebP and AVIF are encoded in Go with [gen2brain/webp](https://github.com/gen2brain/webp) and [gen2brain/avif](https://github.com/gen2brain/avif), no CGo and nothing to install. If `libwebp` or `libavif` is installed, they use it for more speed. Animated GIFs converted to another format keep only their first frame.
 
 ## API
 
