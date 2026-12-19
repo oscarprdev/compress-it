@@ -11,39 +11,51 @@ import (
 	"image/png"
 	"io"
 	"os"
+
+	"github.com/gen2brain/avif"
+	"github.com/gen2brain/webp"
 )
 
 var (
 	formatJPEG = Format{ID: "jpeg", Ext: ".jpg", MIME: "image/jpeg", SourceExts: []string{".jpg", ".jpeg"}}
 	formatPNG  = Format{ID: "png", Ext: ".png", MIME: "image/png", SourceExts: []string{".png"}}
 	formatGIF  = Format{ID: "gif", Ext: ".gif", MIME: "image/gif", SourceExts: []string{".gif"}}
+	formatWebP = Format{ID: "webp", Ext: ".webp", MIME: "image/webp", SourceExts: []string{".webp"}}
+	formatAVIF = Format{ID: "avif", Ext: ".avif", MIME: "image/avif", SourceExts: []string{".avif"}}
 )
 
-// ImageCompressor re-encodes JPEG, PNG and GIF images using only the Go
-// standard library.
+// ImageCompressor re-encodes JPEG, PNG, GIF, WebP and AVIF images. JPEG, PNG
+// and GIF use the standard library, WebP and AVIF use gen2brain's CGo-free
+// libwebp and libaom builds (they switch to a native library if installed).
 type ImageCompressor struct {
-	jpegQuality int
+	quality int
 }
 
-// NewImageCompressor builds an image strategy. jpegQuality goes from 1 to 100.
-func NewImageCompressor(jpegQuality int) *ImageCompressor {
-	return &ImageCompressor{jpegQuality: jpegQuality}
+// NewImageCompressor builds an image strategy. quality goes from 1 to 100 and
+// applies to JPEG and WebP. AVIF reaches the same look at a lower number, so
+// it uses quality-15.
+func NewImageCompressor(quality int) *ImageCompressor {
+	return &ImageCompressor{quality: quality}
+}
+
+func (c *ImageCompressor) avifQuality() int {
+	return max(1, c.quality-15)
 }
 
 func (c *ImageCompressor) Supports(src Source) bool {
 	switch src.MIME {
-	case "image/jpeg", "image/png", "image/gif":
+	case "image/jpeg", "image/png", "image/gif", "image/webp", "image/avif":
 		return true
 	}
 	switch src.Ext() {
-	case ".jpg", ".jpeg", ".png", ".gif":
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif":
 		return true
 	}
 	return false
 }
 
 func (c *ImageCompressor) Formats(Source) []Format {
-	return []Format{formatJPEG, formatPNG, formatGIF}
+	return []Format{formatJPEG, formatPNG, formatWebP, formatAVIF, formatGIF}
 }
 
 func (c *ImageCompressor) Compress(ctx context.Context, src Source, format Format, dst io.Writer) error {
@@ -69,10 +81,14 @@ func (c *ImageCompressor) Compress(ctx context.Context, src Source, format Forma
 
 	switch format.ID {
 	case formatJPEG.ID:
-		return jpeg.Encode(dst, flatten(img), &jpeg.Options{Quality: c.jpegQuality})
+		return jpeg.Encode(dst, flatten(img), &jpeg.Options{Quality: c.quality})
 	case formatPNG.ID:
 		enc := png.Encoder{CompressionLevel: png.BestCompression}
 		return enc.Encode(dst, img)
+	case formatWebP.ID:
+		return webp.Encode(dst, img, webp.Options{Quality: c.quality, Method: 4})
+	case formatAVIF.ID:
+		return avif.Encode(dst, img, avif.Options{Quality: c.avifQuality(), QualityAlpha: c.avifQuality(), Speed: 6})
 	case formatGIF.ID:
 		return gif.Encode(dst, img, &gif.Options{NumColors: 256})
 	}

@@ -17,7 +17,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "address to listen on")
 	static := flag.String("static", "../frontend/dist", "built frontend to serve (empty to disable)")
 	maxMB := flag.Int64("max-mb", 1024, "max upload size in MB")
-	quality := flag.Int("jpeg-quality", 75, "JPEG quality from 1 to 100")
+	quality := flag.Int("quality", 75, "image quality from 1 to 100 (JPEG, WebP and AVIF)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
