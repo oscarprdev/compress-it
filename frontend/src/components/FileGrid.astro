@@ -1,0 +1,35 @@
+<section class="files" data-files hidden aria-label="Compressed files">
+  <div class="files-head">
+    <p class="summary" data-summary></p>
+    <button type="button" class="link" data-clear>Clear all</button>
+  </div>
+  <ul class="grid" data-grid></ul>
+</section>
+
+<template data-card-template>
+  <li class="card" data-state="working">
+    <div class="preview">
+      <img alt="" hidden />
+      <span class="ext"></span>
+      <div class="spinner" aria-hidden="true"></div>
+    </div>
+    <div class="body">
+      <p class="name"></p>
+      <p class="meta">
+        <span class="sizes"></span>
+        <span class="saving"></span>
+      </p>
+      <p class="error" role="alert"></p>
+      <div class="actions">
+        <select class="format" aria-label="Download format"></select>
+        <button type="button" class="btn download">Download</button>
+        <button type="button" class="btn retry">Retry</button>
+        <button type="button" class="icon remove" aria-label="Remove file">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </li>
+</template>
