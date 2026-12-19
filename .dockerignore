@@ -1,0 +1,9 @@
+.git
+.raycast
+**/node_modules
+**/.DS_Store
+frontend/dist
+frontend/.astro
+backend/bin
+.env
+.env.*
