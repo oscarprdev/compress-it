@@ -1,0 +1,12 @@
+# dependencies
+node_modules/
+
+# builds
+frontend/dist/
+frontend/.astro/
+backend/bin/
+
+# env & os
+.env
+.env.*
+.DS_Store
