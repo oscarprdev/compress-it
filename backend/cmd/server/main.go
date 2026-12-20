@@ -13,6 +13,7 @@ import (
 	"github.com/oscarprdev/compress-it/backend/internal/auth"
 	"github.com/oscarprdev/compress-it/backend/internal/compress"
 	"github.com/oscarprdev/compress-it/backend/internal/server"
+	"github.com/oscarprdev/compress-it/backend/internal/storage"
 )
 
 func main() {
@@ -50,7 +51,9 @@ func main() {
 	}
 
 	verifier := newAuth(log)
-	handler := server.New(compress.NewService(compressors...), *maxMB<<20, staticDir, log, verifier).WithDemo(newDemo(log, verifier))
+	handler := server.New(compress.NewService(compressors...), *maxMB<<20, staticDir, log, verifier).
+		WithDemo(newDemo(log, verifier)).
+		WithStore(newStore(log, verifier))
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,
@@ -62,6 +65,24 @@ func main() {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// newStore lets users with the bucket:store permission save files to a
+// my-r2-bucket service when BUCKET_URL and BUCKET_API_KEY are set. Files go
+// under BUCKET_FOLDER (default compress-it), where the other apps can see them.
+func newStore(log *slog.Logger, v auth.Verifier) storage.Store {
+	url, key := os.Getenv("BUCKET_URL"), os.Getenv("BUCKET_API_KEY")
+	if url == "" || key == "" {
+		return storage.None{}
+	}
+	if _, signIn := v.(*auth.Manager); !signIn {
+		// Nobody has a permission without a sign-in, so nobody could save.
+		log.Warn("BUCKET_URL is set but AUTH_URL is not, saving to the bucket stays off")
+		return storage.None{}
+	}
+	folder := envString("BUCKET_FOLDER", "compress-it")
+	log.Info("saving to the bucket is on", "url", url, "folder", folder)
+	return storage.NewBucket(storage.BucketConfig{URL: url, APIKey: key, Folder: folder}, nil)
 }
 
 // newDemo enables the shared demo account when DEMO_EMAIL and DEMO_PASSWORD

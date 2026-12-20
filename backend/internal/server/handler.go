@@ -16,6 +16,7 @@ import (
 
 	"github.com/oscarprdev/compress-it/backend/internal/auth"
 	"github.com/oscarprdev/compress-it/backend/internal/compress"
+	"github.com/oscarprdev/compress-it/backend/internal/storage"
 )
 
 // Handler serves the compression API and, optionally, the built frontend.
@@ -26,6 +27,7 @@ type Handler struct {
 	log       *slog.Logger
 	auth      auth.Verifier // who may compress
 	demo      auth.Demo     // the shared demo account, if any
+	store     storage.Store // where saved files go, if anywhere
 	mux       *http.ServeMux
 }
 
@@ -35,10 +37,11 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, demo: auth.NoDemo{}, mux: http.NewServeMux()}
+	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, demo: auth.NoDemo{}, store: storage.None{}, mux: http.NewServeMux()}
 	h.mux.HandleFunc("/api/health", h.health)
 	h.mux.HandleFunc("/api/demo-login", h.demoLogin)
 	h.mux.HandleFunc("/api/compress", h.compress)
+	h.mux.HandleFunc("/api/store", h.save)
 	if staticDir != "" {
 		h.mux.Handle("/", http.FileServer(http.Dir(staticDir)))
 	}
@@ -52,6 +55,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // WithDemo offers a shared demo account: POST /api/demo-login signs in with it.
 func (h *Handler) WithDemo(d auth.Demo) *Handler {
 	h.demo = d
+	return h
+}
+
+// WithStore lets users with the bucket:store permission save files with
+// PUT /api/store. Without it the endpoint answers 404.
+func (h *Handler) WithStore(s storage.Store) *Handler {
+	h.store = s
 	return h
 }
 
@@ -78,7 +88,60 @@ func (h *Handler) demoLogin(w http.ResponseWriter, r *http.Request) {
 // health is public. auth is null when no sign-in is needed, otherwise where
 // the page signs users in.
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config(), "demo": h.demo.Available()})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config(), "demo": h.demo.Available(), "store": h.store.Available()})
+}
+
+// save keeps a copy of an already compressed file in the bucket.
+//
+//	PUT /api/store?name=photo.webp
+//
+// The body is the raw file. Only users whose role has the bucket:store
+// permission may call it, so the demo account can't. It answers {"key": ...}
+// with where the file went, 409 when that name is taken and never overwrites.
+func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", http.MethodPut)
+		writeError(w, http.StatusMethodNotAllowed, "use PUT")
+		return
+	}
+	session, status, msg := auth.Authenticate(h.auth, r)
+	if status != 0 {
+		writeError(w, status, msg)
+		return
+	}
+	if !session.Can(auth.PermStore) {
+		writeError(w, http.StatusForbidden, "your account can't save files to the bucket")
+		return
+	}
+	if !h.store.Available() {
+		writeError(w, http.StatusNotFound, "saving to the bucket isn't set up")
+		return
+	}
+	if r.ContentLength < 0 {
+		writeError(w, http.StatusLengthRequired, "send the file with its length")
+		return
+	}
+
+	name := r.URL.Query().Get("name")
+	body := http.MaxBytesReader(w, r.Body, h.maxBytes)
+	defer body.Close()
+	key, err := h.store.Put(r.Context(), name, r.Header.Get("Content-Type"), r.ContentLength, body)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, "file is too large")
+		case errors.Is(err, storage.ErrInvalidName):
+			writeError(w, http.StatusBadRequest, "that file name can't be used")
+		case errors.Is(err, storage.ErrExists):
+			writeError(w, http.StatusConflict, "a file with that name is already in the bucket")
+		default:
+			h.log.Error("save to bucket", "name", name, "err", err)
+			writeError(w, http.StatusBadGateway, "could not save the file to the bucket")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"key": key})
 }
 
 // compress takes the raw file as the request body.
