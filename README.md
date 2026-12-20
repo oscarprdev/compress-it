@@ -12,7 +12,7 @@ A tiny, local-first file compressor. Drop any file, get a lighter version, and d
 
 | Part | Tech |
 | --- | --- |
-| Page | Astro (static) |
+| Page | Astro (static), styled like tiny-bucket: same tokens, Figtree and Geist Mono, Hugeicons |
 | Client | Vanilla JavaScript (IndexedDB + `fetch`) |
 | Server | Go, optional `ffmpeg` for video and audio |
 
@@ -122,8 +122,9 @@ backend/
   internal/server       HTTP handler
 frontend/
   src/pages/index.astro the only page
-  src/components        Dropzone, FileGrid
-  src/scripts           FileStore, CompressClient, GridView, App
+  src/components        Files, Login, Dropzone, Toaster, ConfirmDialog, Icon
+  src/scripts           FileStore, CompressClient, GridView, Toaster, ConfirmDialog, App
+  src/styles            tokens, base, overlays, files, auth
 ```
 
 Adding a new file type means writing a new `Compressor` and registering it in `cmd/server/main.go`. Saving to another kind of storage means writing a new `storage.Store`.
