@@ -68,7 +68,7 @@ compress-it signs users in through [Auth Manager](https://tiny-auth-manager.verc
 | `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in |
 | `AUTH_APP_ID` | This app's slug in Auth Manager, default `compress-it` |
 
-Register the app in the Auth Manager dashboard first (slug `compress-it`, origins `https://compress-it-production.up.railway.app` and `http://localhost:4321`).
+Register the app in the Auth Manager dashboard first (slug `compress-it`, origins `https://compress-it-production.up.railway.app`, `http://localhost:4321` for `make dev` and `http://127.0.0.1:8080` for `make start`).
 
 The page signs in against Auth Manager directly and keeps the bearer token in `localStorage`. It sends the token as `Authorization: Bearer` with every compression. The Go server checks it with Auth Manager's `get-session` (answers are cached for a minute) and answers 401 when it is missing or expired. `GET /api/health` is public and tells the page where to sign in.
 
