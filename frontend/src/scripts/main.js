@@ -1,6 +1,7 @@
 import { App } from './app.js';
 import { AuthClient } from './auth.js';
 import { CompressClient } from './compress-client.js';
+import { DemoToast } from './demo-toast.js';
 import { Dropzone } from './dropzone.js';
 import { FileStore } from './file-store.js';
 import { GridView } from './grid-view.js';
@@ -9,13 +10,14 @@ import { LoginView } from './login-view.js';
 /** @param {string} selector */
 const find = (selector) => /** @type {HTMLElement} */ (document.querySelector(selector));
 
-/** Finds out whether the server wants a sign-in and where it happens. */
-async function authConfig() {
+/** Finds out whether the server wants a sign-in, where it happens and whether there is a demo account. */
+async function serverSettings() {
   try {
     const res = await fetch('/api/health');
-    return res.ok ? ((await res.json()).auth ?? null) : null;
+    const body = res.ok ? await res.json() : {};
+    return { config: body.auth ?? null, demo: body.demo === true };
   } catch {
-    return null;
+    return { config: null, demo: false };
   }
 }
 
@@ -42,7 +44,7 @@ function startApp(auth) {
 }
 
 async function boot() {
-  const config = await authConfig();
+  const { config, demo } = await serverSettings();
   if (!config) return startApp(null);
 
   const auth = new AuthClient(config);
@@ -50,6 +52,7 @@ async function boot() {
   if (!user) {
     const login = new LoginView(find('[data-login]'), auth, () => location.reload());
     login.show();
+    if (demo) new DemoToast(find('[data-demo]'), auth, () => location.reload()).show();
     return;
   }
 

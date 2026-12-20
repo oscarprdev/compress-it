@@ -490,3 +490,41 @@ body {
 .login-links a {
   color: var(--muted);
 }
+
+/* Demo account toast */
+
+.demo-toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(340px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.demo-toast p {
+  margin: 0;
+}
+
+.demo-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.demo-title {
+  font-weight: 500;
+}
+
+.demo-text {
+  color: var(--muted);
+  font-size: 13px;
+}

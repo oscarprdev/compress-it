@@ -113,6 +113,22 @@ export class AuthClient {
     return true;
   }
 
+  /**
+   * Signs in as the shared demo user. The backend holds its password and
+   * hands back a token.
+   */
+  async demoSignIn() {
+    let res;
+    try {
+      res = await fetch('/api/demo-login', { method: 'POST' });
+    } catch {
+      throw new Error('Can’t reach the server. Check your connection and try again.');
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.token) throw new Error(body.error ?? 'Couldn’t open the demo. Try again in a moment.');
+    this.#storage.setItem(TOKEN_KEY, body.token);
+  }
+
   async signOut() {
     const token = this.token();
     this.forget();
