@@ -4,7 +4,7 @@ A tiny, local-first file compressor. Drop any file, get a lighter version, and d
 
 **[Try it live](https://compress-it-production.up.railway.app/)** · Everything stays on your machine
 
-- **Storage is local.** Files live in your browser (IndexedDB). They survive reloads and never go to a remote service.
+- **Storage is local.** Files live in your browser (IndexedDB). They survive reloads and never go to a remote service. Each account gets its own database, so two users on the same browser (you and the demo) never see each other's files.
 - **Compression is local.** A small Go server on `127.0.0.1` does the work and keeps nothing.
 - **One page.** A dropzone and a grid of every file you compressed. Change the format of any card at any time and download again.
 
