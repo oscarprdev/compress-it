@@ -16,6 +16,7 @@
  *   The copy kept in the bucket: which format it was saved in and where.
  */
 
+/** The one database from before each user had their own. Also used when the server needs no sign-in. */
 const DB_NAME = 'compress-it';
 const DB_VERSION = 1;
 const STORE = 'files';
@@ -28,14 +29,50 @@ function request(req) {
   });
 }
 
-/** Keeps every file in the browser with IndexedDB, nothing leaves the device. */
+/**
+ * Keeps every file in the browser with IndexedDB, nothing leaves the device.
+ * Each signed-in user gets a database of their own, so two accounts sharing a
+ * browser never see each other's files.
+ */
 export class FileStore {
+  #name;
   /** @type {Promise<IDBDatabase> | undefined} */
   #db;
 
+  /** @param {string} [name] Database name. */
+  constructor(name = DB_NAME) {
+    this.#name = name;
+  }
+
+  /** @param {string} userId The user's id in Auth Manager. */
+  static forUser(userId) {
+    return new FileStore(`${DB_NAME}:${userId}`);
+  }
+
+  /**
+   * Takes in the files saved before each user had their own database, then
+   * removes that database. Only runs while this user has no files yet, and
+   * the caller decides who it's for: the demo user must not get them.
+   */
+  async adoptLegacy() {
+    if (this.#name === DB_NAME || !indexedDB.databases) return;
+    const found = (await indexedDB.databases()).some((db) => db.name === DB_NAME);
+    if (!found || (await this.all()).length > 0) return;
+
+    const legacy = new FileStore(DB_NAME);
+    for (const record of await legacy.all()) await this.put(record);
+    await legacy.#destroy();
+  }
+
+  async #destroy() {
+    (await this.#open()).close();
+    this.#db = undefined;
+    await request(indexedDB.deleteDatabase(this.#name));
+  }
+
   #open() {
     this.#db ??= new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      const req = indexedDB.open(this.#name, DB_VERSION);
       req.onupgradeneeded = () => {
         req.result.createObjectStore(STORE, { keyPath: 'id' });
       };

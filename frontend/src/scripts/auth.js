@@ -6,6 +6,7 @@
 
 /**
  * @typedef {Object} User
+ * @property {string} id
  * @property {string} email
  * @property {string} name
  * @property {string} role Role in this app, '' when the user is not a member yet.
@@ -86,6 +87,7 @@ export class AuthClient {
       return null;
     }
     return {
+      id: body.user.id,
       email: body.user.email,
       name: body.user.name,
       role: body.app?.role ?? '',

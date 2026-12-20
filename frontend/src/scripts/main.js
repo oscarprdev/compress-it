@@ -1,4 +1,4 @@
-import { accessFor } from './access.js';
+import { accessFor, DEMO_ROLE } from './access.js';
 import { App } from './app.js';
 import { AuthClient } from './auth.js';
 import { CompressClient } from './compress-client.js';
@@ -27,11 +27,15 @@ async function serverSettings() {
  * @param {import('./auth.js').User | null} user
  * @param {boolean} bucketReady
  */
-function startApp(auth, user, bucketReady) {
+async function startApp(auth, user, bucketReady) {
   const access = accessFor(user, bucketReady);
+  // One database per user, so accounts sharing this browser keep their files apart.
+  const store = user ? FileStore.forUser(user.id) : new FileStore();
+  // Files from before that belong to whoever owns this browser, never to the demo account.
+  if (user && user.role !== DEMO_ROLE) await store.adoptLegacy().catch(() => {});
   const dropzone = new Dropzone(find('[data-dropzone]'), (files) => app.add(files));
   const app = new App({
-    store: new FileStore(),
+    store,
     client: new CompressClient(
       '/api',
       auth && {
