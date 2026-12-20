@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/oscarprdev/compress-it/backend/internal/auth"
 	"github.com/oscarprdev/compress-it/backend/internal/compress"
 	"github.com/oscarprdev/compress-it/backend/internal/server"
 )
@@ -48,7 +49,7 @@ func main() {
 		}
 	}
 
-	handler := server.New(compress.NewService(compressors...), *maxMB<<20, staticDir, log)
+	handler := server.New(compress.NewService(compressors...), *maxMB<<20, staticDir, log, newAuth(log))
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,
@@ -60,6 +61,19 @@ func main() {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// newAuth picks the sign-in strategy: Auth Manager when AUTH_URL is set,
+// otherwise anyone can compress (fine on a laptop).
+func newAuth(log *slog.Logger) auth.Verifier {
+	url := os.Getenv("AUTH_URL")
+	if url == "" {
+		log.Warn("AUTH_URL is not set, anyone can use the API")
+		return auth.Open{}
+	}
+	appID := envString("AUTH_APP_ID", "compress-it")
+	log.Info("sign-in through Auth Manager", "url", url, "app", appID)
+	return auth.NewManager(url, appID, nil)
 }
 
 func envString(key, fallback string) string {

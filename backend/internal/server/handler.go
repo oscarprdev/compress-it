@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/oscarprdev/compress-it/backend/internal/auth"
 	"github.com/oscarprdev/compress-it/backend/internal/compress"
 )
 
@@ -23,13 +24,17 @@ type Handler struct {
 	maxBytes  int64
 	staticDir string
 	log       *slog.Logger
+	auth      auth.Verifier // who may compress
 	mux       *http.ServeMux
 }
 
 // New builds the HTTP handler. staticDir may be empty to skip serving the
-// frontend.
-func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.Logger) *Handler {
-	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, mux: http.NewServeMux()}
+// frontend. A nil verifier lets everyone compress.
+func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.Logger, verifier auth.Verifier) *Handler {
+	if verifier == nil {
+		verifier = auth.Open{}
+	}
+	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, mux: http.NewServeMux()}
 	h.mux.HandleFunc("/api/health", h.health)
 	h.mux.HandleFunc("/api/compress", h.compress)
 	if staticDir != "" {
@@ -42,8 +47,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r)
 }
 
+// health is public. auth is null when no sign-in is needed, otherwise where
+// the page signs users in.
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config()})
 }
 
 // compress takes the raw file as the request body.
@@ -59,6 +66,10 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		writeError(w, http.StatusMethodNotAllowed, "use POST")
+		return
+	}
+	if _, status, msg := auth.Authenticate(h.auth, r); status != 0 {
+		writeError(w, status, msg)
 		return
 	}
 
