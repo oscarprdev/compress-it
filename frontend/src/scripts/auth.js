@@ -4,6 +4,14 @@
  * @property {string} appId This app's slug there.
  */
 
+/**
+ * @typedef {Object} User
+ * @property {string} email
+ * @property {string} name
+ * @property {string} role Role in this app, '' when the user is not a member yet.
+ * @property {string[]} permissions What the role grants, '*' meaning everything.
+ */
+
 export const MIN_PASSWORD_LENGTH = 8;
 
 const TOKEN_KEY = 'compress-it.token';
@@ -61,7 +69,7 @@ export class AuthClient {
 
   /**
    * Who is signed in, or null. A token Auth Manager no longer knows is dropped.
-   * @returns {Promise<{ email: string, name: string } | null>}
+   * @returns {Promise<User | null>}
    */
   async user() {
     const token = this.token();
@@ -77,7 +85,12 @@ export class AuthClient {
       this.forget();
       return null;
     }
-    return { email: body.user.email, name: body.user.name };
+    return {
+      email: body.user.email,
+      name: body.user.name,
+      role: body.app?.role ?? '',
+      permissions: body.app?.permissions ?? [],
+    };
   }
 
   /**
