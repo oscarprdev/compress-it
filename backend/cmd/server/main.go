@@ -49,7 +49,8 @@ func main() {
 		}
 	}
 
-	handler := server.New(compress.NewService(compressors...), *maxMB<<20, staticDir, log, newAuth(log))
+	verifier := newAuth(log)
+	handler := server.New(compress.NewService(compressors...), *maxMB<<20, staticDir, log, verifier).WithDemo(newDemo(log, verifier))
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           handler,
@@ -61,6 +62,18 @@ func main() {
 		log.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+// newDemo enables the shared demo account when DEMO_EMAIL and DEMO_PASSWORD
+// are set and sign-in goes through Auth Manager.
+func newDemo(log *slog.Logger, v auth.Verifier) auth.Demo {
+	manager, ok := v.(*auth.Manager)
+	email, password := os.Getenv("DEMO_EMAIL"), os.Getenv("DEMO_PASSWORD")
+	if !ok || email == "" || password == "" {
+		return auth.NoDemo{}
+	}
+	log.Info("demo account enabled", "email", email)
+	return auth.NewDemoAccount(manager, email, password)
 }
 
 // newAuth picks the sign-in strategy: Auth Manager when AUTH_URL is set,

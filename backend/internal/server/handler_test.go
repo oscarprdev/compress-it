@@ -91,3 +91,43 @@ func TestCompressIsOpenWithoutAuthManager(t *testing.T) {
 		t.Fatalf("open server answered 401")
 	}
 }
+
+func TestDemoLogin(t *testing.T) {
+	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("set-auth-token", "demo-token")
+	}))
+	defer manager.Close()
+	m := auth.NewManager(manager.URL, "compress-it", manager.Client())
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	with := httptest.NewServer(New(compress.NewService(), 1<<20, "", log, m).WithDemo(auth.NewDemoAccount(m, "demo@example.com", "pw")))
+	defer with.Close()
+	res, err := http.Post(with.URL+"/api/demo-login", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"token":"demo-token"`) {
+		t.Fatalf("demo login = %d %s", res.StatusCode, body)
+	}
+	health, err := http.Get(with.URL + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer health.Body.Close()
+	hb, _ := io.ReadAll(health.Body)
+	if !strings.Contains(string(hb), `"demo":true`) {
+		t.Fatalf("health = %s, want demo true", hb)
+	}
+
+	without := newTestServer(t, m)
+	res2, err := http.Post(without.URL+"/api/demo-login", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusNotFound {
+		t.Fatalf("no demo configured: %d, want 404", res2.StatusCode)
+	}
+}

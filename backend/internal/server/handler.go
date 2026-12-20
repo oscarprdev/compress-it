@@ -25,6 +25,7 @@ type Handler struct {
 	staticDir string
 	log       *slog.Logger
 	auth      auth.Verifier // who may compress
+	demo      auth.Demo     // the shared demo account, if any
 	mux       *http.ServeMux
 }
 
@@ -34,8 +35,9 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, mux: http.NewServeMux()}
+	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, demo: auth.NoDemo{}, mux: http.NewServeMux()}
 	h.mux.HandleFunc("/api/health", h.health)
+	h.mux.HandleFunc("/api/demo-login", h.demoLogin)
 	h.mux.HandleFunc("/api/compress", h.compress)
 	if staticDir != "" {
 		h.mux.Handle("/", http.FileServer(http.Dir(staticDir)))
@@ -47,10 +49,36 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(w, r)
 }
 
+// WithDemo offers a shared demo account: POST /api/demo-login signs in with it.
+func (h *Handler) WithDemo(d auth.Demo) *Handler {
+	h.demo = d
+	return h
+}
+
+// demoLogin hands the page a token for the demo user, so its password stays here.
+func (h *Handler) demoLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, "use POST")
+		return
+	}
+	if !h.demo.Available() {
+		writeError(w, http.StatusNotFound, "no demo account")
+		return
+	}
+	token, err := h.demo.SignIn(r.Context(), r.Header.Get("Origin"))
+	if err != nil {
+		h.log.Error("demo sign-in", "err", err)
+		writeError(w, http.StatusBadGateway, "could not open the demo, try again in a moment")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+}
+
 // health is public. auth is null when no sign-in is needed, otherwise where
 // the page signs users in.
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config()})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config(), "demo": h.demo.Available()})
 }
 
 // compress takes the raw file as the request body.
