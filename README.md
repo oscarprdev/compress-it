@@ -67,6 +67,7 @@ compress-it signs users in through [Auth Manager](https://tiny-auth-manager.verc
 | --- | --- |
 | `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in |
 | `AUTH_APP_ID` | This app's slug in Auth Manager, default `compress-it` |
+| `DEMO_EMAIL`, `DEMO_PASSWORD` | Optional shared demo account. The sign-in card then offers a “Try demo” toast. The server signs in with it (`POST /api/demo-login`), so the password never reaches the browser |
 
 Register the app in the Auth Manager dashboard first (slug `compress-it`, origins `https://compress-it-production.up.railway.app`, `http://localhost:4321` for `make dev` and `http://127.0.0.1:8080` for `make start`).
 
