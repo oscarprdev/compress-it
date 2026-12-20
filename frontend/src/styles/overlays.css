@@ -1,0 +1,213 @@
+/* Things that float: toasts, the item menu, the confirm dialog and the demo panel. */
+
+/* Toasts, bottom center like sonner. */
+
+.toaster {
+  position: fixed;
+  inset-inline: 0;
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 1rem;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  max-width: min(26rem, 100%);
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-2xl);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  box-shadow: var(--ring-soft), var(--shadow-lg);
+  pointer-events: auto;
+  animation: toast-in 0.2s ease-out;
+}
+
+.toast[data-leaving] {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.toast svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.toast[data-kind='error'] svg {
+  color: var(--destructive);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+/* Item menu, shared by every card. */
+
+.menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 11rem;
+  padding: 0.25rem;
+  border-radius: var(--radius-2xl);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--ring-soft), var(--shadow-2xl);
+  animation: menu-in 0.12s ease-out;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: none;
+  color: inherit;
+  font: 500 0.875rem/1.25rem var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  box-shadow: none;
+}
+
+.menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.menu-item svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+.menu-item[data-destructive] {
+  color: var(--destructive);
+}
+
+.menu-item[data-destructive]:hover:not(:disabled),
+.menu-item[data-destructive]:focus-visible {
+  background: color-mix(in oklab, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 0.25rem -0.25rem;
+  background: var(--border);
+}
+
+/* Confirm dialog, a native <dialog>. */
+
+.dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  border: 0;
+  border-radius: var(--radius-4xl);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--ring-soft), var(--shadow-xl);
+}
+
+.dialog[open] {
+  animation: dialog-in 0.15s ease-out;
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 80%);
+  backdrop-filter: blur(4px);
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.dialog form {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.dialog-title {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.dialog-text {
+  margin-top: 0.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+.dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* Floating panel, bottom right. */
+
+.panel {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 30;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 0.5rem;
+  border-radius: var(--radius-3xl);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--ring-soft), var(--shadow-xl);
+}
+
+.panel-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-2xl);
+}
+
+.panel-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.panel-title {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.panel-error {
+  padding: 0 0.75rem 0.625rem;
+}

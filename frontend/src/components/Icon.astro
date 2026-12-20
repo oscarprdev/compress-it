@@ -1,0 +1,27 @@
+---
+// Draws a Hugeicons icon (the same set tiny-bucket uses) as inline SVG, so no
+// icon JavaScript reaches the page. strokeWidth is 2, or 1.5 for large
+// decorative icons.
+interface Props {
+  icon: ReadonlyArray<readonly [string, Record<string, string | number>]>;
+  strokeWidth?: number;
+  class?: string;
+}
+
+const { icon, strokeWidth = 2, class: className } = Astro.props;
+
+const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+const shapes = icon.map(([tag, attrs]) => {
+  const { key: _key, ...rest } = attrs;
+  const props: Record<string, string | number> = Object.fromEntries(
+    Object.entries(rest).map(([name, value]) => [kebab(name), value]),
+  );
+  if ('stroke-width' in props) props['stroke-width'] = strokeWidth;
+  return { Tag: tag, props };
+});
+---
+
+<svg viewBox="0 0 24 24" fill="none" class={className} aria-hidden="true" focusable="false">
+  {shapes.map(({ Tag, props }) => <Tag {...props} />)}
+</svg>

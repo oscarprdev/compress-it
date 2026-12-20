@@ -1,0 +1,13 @@
+---
+import { Alert02Icon, Tick02Icon } from '@hugeicons/core-free-icons';
+import Icon from './Icon.astro';
+---
+
+<div class="toaster" data-toaster></div>
+
+<template data-toast-icon="success">
+  <Icon icon={Tick02Icon} />
+</template>
+<template data-toast-icon="error">
+  <Icon icon={Alert02Icon} />
+</template>
