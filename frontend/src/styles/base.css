@@ -148,6 +148,12 @@ a {
   font-size: 0.75rem;
 }
 
+.btn-xs svg,
+.btn-xs .spinner svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
 .btn-icon-sm {
   width: 2rem;
   padding: 0;

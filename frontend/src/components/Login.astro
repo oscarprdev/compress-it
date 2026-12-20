@@ -1,41 +1,71 @@
-<section class="login" data-login hidden>
-  <div data-form>
-    <h2 data-title>Sign in</h2>
-    <form class="login-form" novalidate>
-      <label data-name hidden>
-        <span>Name</span>
-        <input name="name" type="text" autocomplete="name" />
-      </label>
-      <label>
-        <span>Email</span>
-        <input name="email" type="email" autocomplete="email" required />
-      </label>
-      <label>
-        <span>Password</span>
-        <input name="password" type="password" autocomplete="current-password" required data-password />
-      </label>
-      <p class="login-error" role="alert" data-error hidden></p>
-      <button class="btn primary" type="submit" data-submit>Sign in</button>
-    </form>
-    <p class="login-links">
-      <a href="#" target="_blank" rel="noreferrer" data-forgot>Forgot password?</a>
-      <button class="link" type="button" data-toggle>Create an account</button>
-    </p>
-  </div>
-  <div data-sent hidden>
-    <h2>Check your email</h2>
-    <p class="muted">We sent you a link to verify your address. Open it, then sign in.</p>
-    <button class="btn" type="button" data-back>Back to sign in</button>
-  </div>
-</section>
-<aside class="demo-toast" role="status" data-demo hidden>
-  <div class="demo-head">
-    <div>
-      <p class="demo-title">A demo account is ready</p>
-      <p class="demo-text">Try the app without creating an account.</p>
+---
+import { Cancel01Icon, Loading03Icon } from '@hugeicons/core-free-icons';
+import Icon from './Icon.astro';
+---
+
+<main class="auth" data-login hidden>
+  <div class="auth-card">
+    <div class="auth-form" data-form>
+      <div class="auth-head">
+        <h1 class="auth-title" data-title>Sign in</h1>
+        <p class="auth-intro" data-intro>Sign in to compress and convert your files.</p>
+      </div>
+      <form class="login-form" novalidate>
+        <label data-name hidden>
+          <span class="sr-only">Name</span>
+          <input class="input" name="name" type="text" autocomplete="name" placeholder="Name" />
+        </label>
+        <label>
+          <span class="sr-only">Email</span>
+          <input class="input" name="email" type="email" autocomplete="email" placeholder="Email" required />
+        </label>
+        <label>
+          <span class="sr-only">Password</span>
+          <input
+            class="input"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Password"
+            required
+            data-password
+          />
+        </label>
+        <p class="error-text" role="alert" data-error hidden></p>
+        <button class="btn btn-lg" type="submit" data-submit>
+          <span class="spinner" data-spinner hidden><Icon icon={Loading03Icon} /></span>
+          <span data-submit-label>Sign in</span>
+        </button>
+      </form>
+      <p class="auth-links">
+        <a class="link" href="#" target="_blank" rel="noreferrer" data-forgot>Forgot password?</a>
+        <button class="link" type="button" data-toggle>Create an account</button>
+      </p>
     </div>
-    <button class="link" type="button" aria-label="Dismiss" data-demo-close>×</button>
+
+    <div class="auth-form" data-sent hidden>
+      <div class="auth-head">
+        <h1 class="auth-title">Check your email</h1>
+        <p class="auth-intro">We sent you a link to verify your address. Open it, then sign in.</p>
+      </div>
+      <button class="btn btn-secondary btn-lg" type="button" data-back>Back to sign in</button>
+    </div>
   </div>
-  <p class="login-error" role="alert" data-demo-error hidden></p>
-  <button class="btn" type="button" data-demo-try>Try demo</button>
+</main>
+
+<aside class="panel" role="status" data-demo hidden>
+  <div class="panel-row">
+    <div class="panel-text">
+      <p class="panel-title">Try the demo</p>
+      <p class="caption">No account needed.</p>
+    </div>
+    <button type="button" class="btn btn-secondary btn-xs" data-demo-try>
+      <span class="spinner" data-demo-spinner hidden><Icon icon={Loading03Icon} /></span>
+      Try demo
+    </button>
+    <button type="button" class="btn btn-ghost btn-icon-sm btn-quiet" aria-label="Dismiss" data-demo-close>
+      <Icon icon={Cancel01Icon} />
+    </button>
+  </div>
+  <p class="panel-error error-text" role="alert" data-demo-error hidden></p>
 </aside>

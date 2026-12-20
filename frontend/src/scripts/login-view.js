@@ -66,7 +66,10 @@ export class LoginView {
     this.#el('[data-name]').hidden = !creating;
     this.#el('[data-forgot]').hidden = creating;
     this.#el('[data-toggle]').textContent = creating ? 'I already have an account' : 'Create an account';
-    this.#el('[data-submit]').textContent = creating ? 'Create account' : 'Sign in';
+    this.#el('[data-submit-label]').textContent = creating ? 'Create account' : 'Sign in';
+    this.#el('[data-intro]').textContent = creating
+      ? 'Create an account to start compressing.'
+      : 'Sign in to compress and convert your files.';
     this.#el('[data-password]').setAttribute('autocomplete', creating ? 'new-password' : 'current-password');
     this.#el('[data-form]').hidden = false;
     this.#el('[data-sent]').hidden = true;
@@ -84,6 +87,7 @@ export class LoginView {
 
     const submit = /** @type {HTMLButtonElement} */ (this.#el('[data-submit]'));
     submit.disabled = true;
+    this.#el('[data-spinner]').hidden = false;
     this.#error('');
     try {
       if (this.#creating) {
@@ -99,6 +103,7 @@ export class LoginView {
       this.#error(err instanceof Error ? err.message : String(err));
     } finally {
       submit.disabled = false;
+      this.#el('[data-spinner]').hidden = true;
     }
   }
 }
