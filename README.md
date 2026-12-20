@@ -73,6 +73,28 @@ Register the app in the Auth Manager dashboard first (slug `compress-it`, origin
 
 The page signs in against Auth Manager directly and keeps the bearer token in `localStorage`. It sends the token as `Authorization: Bearer` with every compression. The Go server checks it with Auth Manager's `get-session` (answers are cached for a minute) and answers 401 when it is missing or expired. `GET /api/health` is public and tells the page where to sign in.
 
+## Roles and the bucket
+
+What a user can do comes from their role in Auth Manager, which the page reads from `get-session`:
+
+| Role | Saves to the bucket | Files in the grid |
+| --- | --- | --- |
+| `admin` (permission `*`) | Yes | No limit |
+| `demo` (the shared demo account) | No | 5. Remove one to add more |
+| any other role | Only with the `bucket:store` permission | No limit |
+
+With a bucket set up, each card of a user who can save gets a cloud button that sends the current compressed file to a [my-r2-bucket](https://github.com/oscarprdev/my-r2-bucket) service. Files land in the `BUCKET_FOLDER` folder (default `compress-it`) under their download name, so other apps that read the bucket, like tiny-bucket, can see them. A name that is already in the folder is never overwritten.
+
+| Variable | Meaning |
+| --- | --- |
+| `BUCKET_URL` | URL of the my-r2-bucket service |
+| `BUCKET_API_KEY` | One of that service's `API_KEYS`. Use a key just for this app |
+| `BUCKET_FOLDER` | Folder inside the bucket, default `compress-it` |
+
+Saving needs both a bucket and `AUTH_URL`: without a sign-in nobody has a permission, so the server leaves it off. The server checks the permission on every save (`PUT /api/store`, 403 without it). The page only hides the button.
+
+The 5-file demo limit is applied by the page, because the files live in the browser and the server can't count them. It keeps a demo visitor from filling the grid, but it is not a hard barrier: someone who calls `POST /api/compress` directly isn't counted.
+
 ## API
 
 ```
@@ -82,12 +104,21 @@ Body: raw file bytes
 
 With sign-in on, send `Authorization: Bearer <token>`. Returns the compressed file with headers `X-Format` (chosen format), `X-Formats` (all formats for this file) and `X-Filename` (URL-encoded download name). Leave `format` empty to let the server pick the default.
 
+```
+PUT /api/store?name=photo.webp
+Body: raw file bytes
+```
+
+Saves a compressed file in the bucket and answers `{"key": "compress-it/photo.webp"}`. Needs a bearer token whose role has `bucket:store`: 401 without a session, 403 without the permission, 404 when no bucket is set up and 409 when the name is taken. `GET /api/health` also reports `store: true` when a bucket is set up.
+
 ## Structure
 
 ```
 backend/
   cmd/server            entrypoint, wires the strategies
   internal/compress     Compressor interface, image / media / archive strategies, service
+  internal/auth         Verifier (Auth Manager or open), sessions and permissions, demo account
+  internal/storage      Store interface, my-r2-bucket strategy and a no-bucket one
   internal/server       HTTP handler
 frontend/
   src/pages/index.astro the only page
@@ -95,4 +126,4 @@ frontend/
   src/scripts           FileStore, CompressClient, GridView, App
 ```
 
-Adding a new file type means writing a new `Compressor` and registering it in `cmd/server/main.go`.
+Adding a new file type means writing a new `Compressor` and registering it in `cmd/server/main.go`. Saving to another kind of storage means writing a new `storage.Store`.
