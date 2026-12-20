@@ -1,3 +1,4 @@
+import { accessFor } from './access.js';
 import { App } from './app.js';
 import { AuthClient } from './auth.js';
 import { CompressClient } from './compress-client.js';
@@ -15,14 +16,20 @@ async function serverSettings() {
   try {
     const res = await fetch('/api/health');
     const body = res.ok ? await res.json() : {};
-    return { config: body.auth ?? null, demo: body.demo === true };
+    return { config: body.auth ?? null, demo: body.demo === true, store: body.store === true };
   } catch {
-    return { config: null, demo: false };
+    return { config: null, demo: false, store: false };
   }
 }
 
-/** @param {AuthClient | null} auth */
-function startApp(auth) {
+/**
+ * @param {AuthClient | null} auth
+ * @param {import('./auth.js').User | null} user
+ * @param {boolean} bucketReady
+ */
+function startApp(auth, user, bucketReady) {
+  const access = accessFor(user, bucketReady);
+  const dropzone = new Dropzone(find('[data-dropzone]'), (files) => app.add(files));
   const app = new App({
     store: new FileStore(),
     client: new CompressClient(
@@ -37,15 +44,20 @@ function startApp(auth) {
       },
     ),
     view: new GridView(document),
+    limit: access.fileLimit,
+    onUsage: (count, limit) => dropzone.setUsage(count, limit),
+    onRejected: (skipped, limit) =>
+      dropzone.warn(
+        `${skipped} file${skipped === 1 ? '' : 's'} not added. Demo accounts keep up to ${limit} files, remove one to add more.`,
+      ),
   });
-  new Dropzone(find('[data-dropzone]'), (files) => app.add(files));
   app.start();
   find('[data-app]').hidden = false;
 }
 
 async function boot() {
-  const { config, demo } = await serverSettings();
-  if (!config) return startApp(null);
+  const { config, demo, store } = await serverSettings();
+  if (!config) return startApp(null, null, store);
 
   const auth = new AuthClient(config);
   const user = await auth.user().catch(() => null);
@@ -62,7 +74,7 @@ async function boot() {
     await auth.signOut();
     location.reload();
   });
-  startApp(auth);
+  startApp(auth, user, store);
 }
 
 boot();

@@ -136,6 +136,23 @@ body {
   font-size: 13px;
 }
 
+.drop small[data-tone='bad'] {
+  color: var(--bad);
+}
+
+/* Full: nothing more can be added until a file is removed. */
+.drop[data-full] {
+  cursor: default;
+}
+
+.drop[data-full]:hover {
+  border-color: var(--line);
+}
+
+.drop[data-full] strong {
+  color: var(--muted);
+}
+
 .drop input {
   position: absolute;
   width: 1px;

@@ -41,15 +41,30 @@ export class App {
   #queue;
   /** Latest request per file, so a slow old response never wins. */
   #latest = new Map();
+  #limit;
+  #onUsage;
+  #onRejected;
+  /** Adds run one after another, so two quick drops can't go over the limit. */
+  #adding = Promise.resolve();
 
   /**
-   * @param {{ store: FileStore, client: CompressClient, view: GridView, concurrency?: number }} deps
+   * @param {Object} deps
+   * @param {FileStore} deps.store
+   * @param {CompressClient} deps.client
+   * @param {GridView} deps.view
+   * @param {number} [deps.concurrency]
+   * @param {number} [deps.limit] Most files the grid can hold. Infinity for no limit.
+   * @param {(count: number, limit: number) => void} [deps.onUsage] Called whenever the number of files changes.
+   * @param {(skipped: number, limit: number) => void} [deps.onRejected] Called when files didn't fit.
    */
-  constructor({ store, client, view, concurrency = 2 }) {
+  constructor({ store, client, view, concurrency = 2, limit = Infinity, onUsage = () => {}, onRejected = () => {} }) {
     this.#store = store;
     this.#client = client;
     this.#view = view;
     this.#queue = new TaskQueue(concurrency);
+    this.#limit = limit;
+    this.#onUsage = onUsage;
+    this.#onRejected = onRejected;
 
     view.bind({
       onFormat: (id, format) => this.#enqueue(id, format),
@@ -68,11 +83,23 @@ export class App {
       if (record.status === 'working') this.#enqueue(record.id);
     }
     this.#view.summarize(records);
+    this.#onUsage(records.length, this.#limit);
+  }
+
+  /**
+   * Adds as many files as fit under the limit and reports the rest.
+   * @param {File[]} files
+   */
+  add(files) {
+    this.#adding = this.#adding.catch(() => {}).then(() => this.#addAll(files));
+    return this.#adding;
   }
 
   /** @param {File[]} files */
-  async add(files) {
-    for (const file of files) {
+  async #addAll(files) {
+    const room = Math.max(0, this.#limit - (await this.#store.all()).length);
+    const accepted = files.slice(0, room);
+    for (const file of accepted) {
       /** @type {FileRecord} */
       const record = {
         id: crypto.randomUUID(),
@@ -87,7 +114,9 @@ export class App {
       this.#view.render(record, { prepend: true });
       this.#enqueue(record.id);
     }
-    await this.#summarize();
+    await this.#countChanged();
+    // After the count, so the message isn't wiped by it.
+    if (accepted.length < files.length) this.#onRejected(files.length - accepted.length, this.#limit);
   }
 
   /** @param {string} id */
@@ -109,7 +138,7 @@ export class App {
     this.#latest.delete(id);
     await this.#store.delete(id);
     this.#view.remove(id);
-    await this.#summarize();
+    await this.#countChanged();
   }
 
   async clear() {
@@ -117,6 +146,7 @@ export class App {
     this.#latest.clear();
     await this.#store.clear();
     this.#view.clear();
+    this.#onUsage(0, this.#limit);
   }
 
   /**
@@ -171,7 +201,15 @@ export class App {
     await this.#summarize();
   }
 
+  /** Refreshes the totals and returns how many files there are. */
   async #summarize() {
-    this.#view.summarize(await this.#store.all());
+    const records = await this.#store.all();
+    this.#view.summarize(records);
+    return records.length;
+  }
+
+  /** Like #summarize, for when files were added or removed. */
+  async #countChanged() {
+    this.#onUsage(await this.#summarize(), this.#limit);
   }
 }
