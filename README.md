@@ -53,11 +53,24 @@ The [Dockerfile](Dockerfile) builds the page and the Go server into one image wi
 1. In Railway, create a project with **Deploy from GitHub repo** and pick this repo.
 2. Railway reads `railway.toml`, builds the Dockerfile and sets `PORT` itself.
 3. Under **Settings → Networking**, click **Generate Domain** to get a public URL.
-4. Optional: add `MAX_MB` or `QUALITY` under **Variables**.
+4. Add `AUTH_URL=https://tiny-auth-manager.vercel.app` under **Variables** to require sign-in (see [Sign-in](#sign-in)). Optional: `AUTH_APP_ID`, `MAX_MB` and `QUALITY`.
 
 Every push to `main` deploys again. To try the image locally: `docker build -t compress-it . && docker run -p 8080:8080 compress-it`.
 
-On a public URL anyone can use the server to compress files, and there is no login or rate limit. Files are still stored only in each visitor's browser.
+Without `AUTH_URL`, anyone on a public URL can use the server to compress files, and there is no rate limit. Files are stored only in each visitor's browser.
+
+## Sign-in
+
+compress-it signs users in through [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. When `AUTH_URL` is set, the page asks for an account (sign in or create one) and `POST /api/compress` needs a valid session. Leave it empty and everything is open, which is fine on a laptop.
+
+| Variable | Meaning |
+| --- | --- |
+| `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in |
+| `AUTH_APP_ID` | This app's slug in Auth Manager, default `compress-it` |
+
+Register the app in the Auth Manager dashboard first (slug `compress-it`, origins `https://compress-it-production.up.railway.app` and `http://localhost:4321`).
+
+The page signs in against Auth Manager directly and keeps the bearer token in `localStorage`. It sends the token as `Authorization: Bearer` with every compression. The Go server checks it with Auth Manager's `get-session` (answers are cached for a minute) and answers 401 when it is missing or expired. `GET /api/health` is public and tells the page where to sign in.
 
 ## API
 
@@ -66,7 +79,7 @@ POST /api/compress?name=photo.png&format=jpeg
 Body: raw file bytes
 ```
 
-Returns the compressed file with headers `X-Format` (chosen format), `X-Formats` (all formats for this file) and `X-Filename` (URL-encoded download name). Leave `format` empty to let the server pick the default.
+With sign-in on, send `Authorization: Bearer <token>`. Returns the compressed file with headers `X-Format` (chosen format), `X-Formats` (all formats for this file) and `X-Filename` (URL-encoded download name). Leave `format` empty to let the server pick the default.
 
 ## Structure
 
