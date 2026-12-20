@@ -33,6 +33,25 @@ type Session struct {
 	Permissions []string
 }
 
+// PermStore is the permission that lets a user save files to the bucket. The
+// admin role has "*" in Auth Manager, which covers it. The demo role has none.
+const PermStore = "bucket:store"
+
+// Can reports whether the user's role grants permission. "*" grants everything.
+// A session without a role (a user who is not a member yet, or the open
+// server) can do nothing that needs a permission.
+func (s *Session) Can(permission string) bool {
+	if s == nil {
+		return false
+	}
+	for _, p := range s.Permissions {
+		if p == "*" || p == permission {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrUnauthorized means the token is missing, unknown or expired.
 var ErrUnauthorized = errors.New("not signed in")
 
