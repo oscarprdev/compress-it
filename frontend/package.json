@@ -9,6 +9,9 @@
     "preview": "astro preview"
   },
   "dependencies": {
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@hugeicons/core-free-icons": "^4.5.0",
     "astro": "^7.5.2"
   }
 }
