@@ -12,7 +12,7 @@
  * @property {Blob} [output]        Compressed file.
  * @property {string} [outputName]
  * @property {string} [error]
- * @property {{ state: 'saving' | 'saved' | 'error', format: string, key?: string, error?: string }} [bucket]
+ * @property {{ state: 'saving' | 'saved', format: string, key?: string }} [bucket]
  *   The copy kept in the bucket: which format it was saved in and where.
  */
 

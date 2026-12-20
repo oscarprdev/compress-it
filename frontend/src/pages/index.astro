@@ -1,8 +1,12 @@
 ---
+import '@fontsource-variable/figtree';
+import '@fontsource-variable/geist-mono';
 import '../styles/global.css';
+import ConfirmDialog from '../components/ConfirmDialog.astro';
 import Dropzone from '../components/Dropzone.astro';
-import FileGrid from '../components/FileGrid.astro';
+import Files from '../components/Files.astro';
 import Login from '../components/Login.astro';
+import Toaster from '../components/Toaster.astro';
 ---
 
 <!doctype html>
@@ -11,6 +15,8 @@ import Login from '../components/Login.astro';
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Make files lighter. Everything stays on your machine." />
+    <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1918" media="(prefers-color-scheme: dark)" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231c1c1a'/%3E%3Cpath d='M10 13l6-5 6 5M10 19l6 5 6-5' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
@@ -18,21 +24,46 @@ import Login from '../components/Login.astro';
     <title>compress-it</title>
   </head>
   <body>
-    <main class="page">
-      <header class="top">
-        <h1 class="brand">compress<span>·</span>it</h1>
-        <p class="tagline">Make files lighter. Everything stays on your machine.</p>
-        <p class="account" data-account hidden>
+    <div class="app" data-boot role="status" aria-busy="true" aria-label="Loading">
+      <main class="page">
+        <div class="files">
+          <div class="head-text">
+            <div class="skeleton sk-title"></div>
+            <div class="skeleton sk-summary"></div>
+          </div>
+          <ul class="grid">
+            {
+              [0, 1, 2, 3].map(() => (
+                <li>
+                  <div class="skeleton sk-tile" />
+                  <div class="skeleton sk-line" />
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </main>
+    </div>
+
+    <Login />
+
+    <div class="app" data-app hidden>
+      <header class="topbar">
+        <a class="brand" href="/">compress<span>·</span>it</a>
+        <div class="account" data-account hidden>
           <span data-user></span>
-          <button class="link" type="button" data-signout>Sign out</button>
-        </p>
+          <button class="btn btn-ghost btn-sm btn-quiet" type="button" data-signout>Sign out</button>
+        </div>
       </header>
-      <Login />
-      <div data-app hidden>
+      <main class="page">
         <Dropzone />
-        <FileGrid />
-      </div>
-    </main>
+        <Files />
+      </main>
+    </div>
+
+    <Toaster />
+    <ConfirmDialog />
+
     <script>
       import '../scripts/main.js';
     </script>

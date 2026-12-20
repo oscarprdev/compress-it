@@ -1,0 +1,91 @@
+---
+import {
+  ArrowDown01Icon,
+  CloudUploadIcon,
+  Delete02Icon,
+  Download01Icon,
+  File01Icon,
+  FolderOpenIcon,
+  Loading03Icon,
+  MoreHorizontalIcon,
+} from '@hugeicons/core-free-icons';
+import Icon from './Icon.astro';
+---
+
+<section class="files" aria-label="Files">
+  <div class="head">
+    <div class="head-text">
+      <h1 class="title">Your files</h1>
+      <p class="summary" data-summary aria-live="polite"></p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-ghost btn-quiet" data-clear hidden>Clear all</button>
+      <button type="button" class="btn" data-choose>Choose files</button>
+    </div>
+  </div>
+
+  <div class="empty" data-empty>
+    <div class="empty-media">
+      <Icon icon={FolderOpenIcon} strokeWidth={1.5} />
+    </div>
+    <div class="empty-text">
+      <h2 class="empty-title">No files yet</h2>
+      <p class="empty-description">
+        Drop files anywhere on this page, or choose them from your computer. They stay in this browser.
+      </p>
+    </div>
+    <button type="button" class="btn btn-secondary" data-choose>Choose files</button>
+  </div>
+
+  <ul class="grid" data-grid hidden></ul>
+</section>
+
+<div class="menu" role="menu" data-menu hidden>
+  <button type="button" class="menu-item" role="menuitem" data-action="store">
+    <Icon icon={CloudUploadIcon} />
+    <span data-store-label>Save to bucket</span>
+  </button>
+  <div class="menu-separator" role="separator" data-menu-separator></div>
+  <button type="button" class="menu-item" role="menuitem" data-action="remove" data-destructive>
+    <Icon icon={Delete02Icon} />
+    Remove
+  </button>
+</div>
+
+<template data-card-template>
+  <li class="card" data-state="working">
+    <div class="tile">
+      <img alt="" hidden />
+      <div class="placeholder">
+        <Icon icon={File01Icon} strokeWidth={1.5} />
+        <span class="ext"></span>
+      </div>
+      <div class="busy" role="status" aria-label="Compressing">
+        <span class="spinner"><Icon icon={Loading03Icon} /></span>
+      </div>
+      <button type="button" class="btn btn-secondary btn-icon-sm more" aria-haspopup="menu" aria-expanded="false">
+        <Icon icon={MoreHorizontalIcon} />
+      </button>
+    </div>
+    <div class="info">
+      <p class="name"></p>
+      <p class="caption meta">
+        <span class="sizes"></span>
+        <span class="saving"></span>
+      </p>
+      <p class="caption note"></p>
+      <p class="caption error" role="alert"></p>
+    </div>
+    <div class="actions">
+      <div class="select">
+        <select class="format" aria-label="Output format"></select>
+        <Icon icon={ArrowDown01Icon} />
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm download">
+        <Icon icon={Download01Icon} />
+        Download
+      </button>
+      <button type="button" class="btn btn-secondary btn-sm retry">Retry</button>
+    </div>
+  </li>
+</template>

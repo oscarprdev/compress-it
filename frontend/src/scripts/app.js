@@ -2,6 +2,20 @@
 /** @typedef {import('./file-store.js').FileStore} FileStore */
 /** @typedef {import('./compress-client.js').CompressClient} CompressClient */
 /** @typedef {import('./grid-view.js').GridView} GridView */
+/** @typedef {import('./toast.js').Notifier} Notifier */
+/** @typedef {import('./confirm-dialog.js').Confirmer} Confirmer */
+
+import { alwaysYes } from './confirm-dialog.js';
+import { silent } from './toast.js';
+
+/**
+ * Makes a server message read as a sentence.
+ * @param {string} message
+ */
+function sentence(message) {
+  const text = message.charAt(0).toUpperCase() + message.slice(1);
+  return text.endsWith('.') ? text : `${text}.`;
+}
 
 /** Runs at most `limit` tasks at the same time. */
 class TaskQueue {
@@ -44,6 +58,8 @@ export class App {
   #limit;
   #onUsage;
   #onRejected;
+  #notify;
+  #confirm;
   /** Adds run one after another, so two quick drops can't go over the limit. */
   #adding = Promise.resolve();
 
@@ -56,8 +72,20 @@ export class App {
    * @param {number} [deps.limit] Most files the grid can hold. Infinity for no limit.
    * @param {(count: number, limit: number) => void} [deps.onUsage] Called whenever the number of files changes.
    * @param {(skipped: number, limit: number) => void} [deps.onRejected] Called when files didn't fit.
+   * @param {Notifier} [deps.notify] Tells the user how a save went.
+   * @param {Confirmer} [deps.confirm] Asks before anything is removed for good.
    */
-  constructor({ store, client, view, concurrency = 2, limit = Infinity, onUsage = () => {}, onRejected = () => {} }) {
+  constructor({
+    store,
+    client,
+    view,
+    concurrency = 2,
+    limit = Infinity,
+    onUsage = () => {},
+    onRejected = () => {},
+    notify = silent,
+    confirm = alwaysYes,
+  }) {
     this.#store = store;
     this.#client = client;
     this.#view = view;
@@ -65,6 +93,8 @@ export class App {
     this.#limit = limit;
     this.#onUsage = onUsage;
     this.#onRejected = onRejected;
+    this.#notify = notify;
+    this.#confirm = confirm;
 
     view.bind({
       onFormat: (id, format) => this.#enqueue(id, format),
@@ -88,7 +118,7 @@ export class App {
       // Finish files that were still compressing when the page closed.
       if (record.status === 'working') this.#enqueue(record.id);
     }
-    this.#view.summarize(records);
+    this.#view.summarize(records, this.#limit);
     this.#onUsage(records.length, this.#limit);
   }
 
@@ -154,8 +184,11 @@ export class App {
     try {
       const key = await this.#client.store(output, outputName);
       await this.#setBucket(id, { state: 'saved', format, key });
+      this.#notify.success('Saved to the bucket');
     } catch (err) {
-      await this.#setBucket(id, { state: 'error', format, error: err instanceof Error ? err.message : String(err) });
+      await this.#setBucket(id, undefined);
+      const reason = err instanceof Error ? err.message : String(err);
+      this.#notify.error(`Couldn’t save to the bucket. ${sentence(reason)}`);
     }
   }
 
@@ -175,6 +208,14 @@ export class App {
 
   /** @param {string} id */
   async remove(id) {
+    const record = await this.#store.get(id);
+    if (!record) return;
+    const confirmed = await this.#confirm.ask({
+      title: `Remove “${record.name}”?`,
+      description: 'The file will be permanently removed from this browser.',
+      action: 'Remove',
+    });
+    if (!confirmed) return;
     this.#latest.delete(id);
     await this.#store.delete(id);
     this.#view.remove(id);
@@ -182,7 +223,14 @@ export class App {
   }
 
   async clear() {
-    if (!confirm('Remove all files?')) return;
+    const count = (await this.#store.all()).length;
+    if (!count) return;
+    const confirmed = await this.#confirm.ask({
+      title: 'Remove all files?',
+      description: `${count === 1 ? 'The file' : `All ${count} files`} will be permanently removed from this browser.`,
+      action: 'Remove all',
+    });
+    if (!confirmed) return;
     this.#latest.clear();
     await this.#store.clear();
     this.#view.clear();
@@ -202,7 +250,6 @@ export class App {
 
     record.status = 'working';
     record.error = undefined;
-    if (record.bucket?.state === 'error') record.bucket = undefined;
     if (format) record.format = format;
     await this.#store.put(record);
     this.#view.render(record);
@@ -250,7 +297,7 @@ export class App {
   /** Refreshes the totals and returns how many files there are. */
   async #summarize() {
     const records = await this.#store.all();
-    this.#view.summarize(records);
+    this.#view.summarize(records, this.#limit);
     return records.length;
   }
 

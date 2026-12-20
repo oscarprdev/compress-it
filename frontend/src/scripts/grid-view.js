@@ -12,30 +12,52 @@ import { extensionOf, formatBytes, savedPercent } from './format.js';
  * @property {() => void} onClear
  */
 
-/** Renders file records as cards. Holds no state besides DOM nodes. */
+/**
+ * Renders file records as cards, plus the header summary, the empty state and
+ * the item menu. Holds no state besides DOM nodes and the records it was given.
+ */
 export class GridView {
-  #section;
   #grid;
+  #empty;
   #summary;
+  #clear;
   #template;
+  #menu;
+  #storeItem;
+  #storeLabel;
+  #separator;
+  #canStore;
   /** @type {Map<string, HTMLElement>} */
   #cards = new Map();
+  /** @type {Map<string, FileRecord>} */
+  #records = new Map();
   /** @type {Map<string, { blob: Blob, url: string }>} */
   #previews = new Map();
   /** @type {GridHandlers | undefined} */
   #handlers;
-  #canStore;
+  /** The card whose menu is open. */
+  #menuId = '';
+  /** @type {HTMLElement | undefined} */
+  #menuOpener;
 
   /**
    * @param {Document} root
-   * @param {{ canStore?: boolean }} [options] canStore shows the save-to-bucket button on each card.
+   * @param {{ canStore?: boolean }} [options] canStore adds Save to bucket to the menu of each card.
    */
   constructor(root, { canStore = false } = {}) {
-    this.#canStore = canStore;
-    this.#section = /** @type {HTMLElement} */ (root.querySelector('[data-files]'));
-    this.#grid = /** @type {HTMLElement} */ (root.querySelector('[data-grid]'));
-    this.#summary = /** @type {HTMLElement} */ (root.querySelector('[data-summary]'));
+    const find = (/** @type {string} */ selector) => /** @type {HTMLElement} */ (root.querySelector(selector));
+    this.#grid = find('[data-grid]');
+    this.#empty = find('[data-empty]');
+    this.#summary = find('[data-summary]');
+    this.#clear = find('[data-clear]');
     this.#template = /** @type {HTMLTemplateElement} */ (root.querySelector('[data-card-template]'));
+    this.#menu = find('[data-menu]');
+    this.#storeItem = /** @type {HTMLButtonElement} */ (find('[data-action="store"]'));
+    this.#storeLabel = find('[data-store-label]');
+    this.#separator = find('[data-menu-separator]');
+    this.#canStore = canStore;
+    this.#storeItem.hidden = !canStore;
+    this.#separator.hidden = !canStore;
 
     this.#grid.addEventListener('change', (e) => {
       const select = /** @type {HTMLElement} */ (e.target);
@@ -48,13 +70,43 @@ export class GridView {
       const button = /** @type {HTMLElement} */ (e.target).closest('button');
       const id = button && this.#idOf(button);
       if (!button || !id) return;
+      if (button.classList.contains('more')) this.#toggleMenu(id, button);
       if (button.classList.contains('download')) this.#handlers?.onDownload(id);
       if (button.classList.contains('retry')) this.#handlers?.onRetry(id);
-      if (button.classList.contains('store')) this.#handlers?.onStore(id);
-      if (button.classList.contains('remove')) this.#handlers?.onRemove(id);
     });
 
-    root.querySelector('[data-clear]')?.addEventListener('click', () => this.#handlers?.onClear());
+    // Right click opens the same menu as the button.
+    this.#grid.addEventListener('contextmenu', (e) => {
+      const target = /** @type {HTMLElement} */ (e.target);
+      const id = this.#idOf(target);
+      if (!id || target.closest('select')) return;
+      e.preventDefault();
+      const opener = /** @type {HTMLElement} */ (this.#cards.get(id)?.querySelector('.more'));
+      this.#openMenu(id, opener, { x: e.clientX, y: e.clientY });
+    });
+
+    this.#menu.addEventListener('click', (e) => {
+      const item = /** @type {HTMLElement} */ (e.target).closest('button');
+      const id = this.#menuId;
+      if (!item || item.disabled || !id) return;
+      const action = item.dataset.action;
+      this.#closeMenu({ restoreFocus: true });
+      if (action === 'store') this.#handlers?.onStore(id);
+      if (action === 'remove') this.#handlers?.onRemove(id);
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (this.#menu.hidden) return;
+      const target = /** @type {Node} */ (e.target);
+      if (this.#menu.contains(target) || this.#menuOpener?.contains(target)) return;
+      this.#closeMenu();
+    });
+    document.addEventListener('keydown', (e) => this.#onKey(e));
+    window.addEventListener('resize', () => this.#closeMenu());
+    window.addEventListener('scroll', () => this.#closeMenu(), true);
+
+    this.#clear.addEventListener('click', () => this.#handlers?.onClear());
+    this.#sync();
   }
 
   /** @param {GridHandlers} handlers */
@@ -68,6 +120,7 @@ export class GridView {
    * @param {{ prepend?: boolean }} [options]
    */
   render(record, { prepend = false } = {}) {
+    this.#records.set(record.id, record);
     let card = this.#cards.get(record.id);
     if (!card) {
       card = /** @type {HTMLElement} */ (
@@ -80,7 +133,7 @@ export class GridView {
     }
 
     const working = record.status === 'working';
-    const ready = record.status === 'ready' && record.output;
+    const ready = !!(record.status === 'ready' && record.output);
     card.dataset.state = record.status;
 
     const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (card.querySelector(sel));
@@ -88,6 +141,7 @@ export class GridView {
     const name = $('.name');
     name.textContent = record.name;
     name.title = record.name;
+    $('.more').setAttribute('aria-label', `Actions for ${record.name}`);
 
     $('.ext').textContent = extensionOf(ready ? record.outputName ?? record.name : record.name);
     this.#renderPreview(record, /** @type {HTMLImageElement} */ ($('img')));
@@ -98,84 +152,163 @@ export class GridView {
       sizes.textContent = `${formatBytes(record.size)} → ${formatBytes(record.output.size)}`;
       const percent = savedPercent(record.size, record.output.size);
       saving.textContent = percent > 0 ? `−${percent}%` : percent < 0 ? `+${-percent}%` : '0%';
-      saving.dataset.tone = percent > 0 ? 'good' : percent < 0 ? 'bad' : '';
     } else {
-      sizes.textContent = working ? `${formatBytes(record.size)} · compressing…` : formatBytes(record.size);
+      sizes.textContent = working ? `${formatBytes(record.size)} · Compressing` : formatBytes(record.size);
       saving.textContent = '';
     }
 
-    $('.error').textContent = record.status === 'error' ? record.error ?? 'Something went wrong' : '';
+    $('.error').textContent = record.status === 'error' ? record.error ?? 'Something went wrong.' : '';
+    this.#renderNote(record, $('.note'));
 
     const select = /** @type {HTMLSelectElement} */ ($('.format'));
     const formats = record.formats?.length ? record.formats : [record.format ?? ''];
     const current = Array.from(select.options).map((o) => o.value).join();
     if (current !== formats.join()) {
-      select.replaceChildren(
-        ...formats.map((f) => new Option(f ? f.toUpperCase() : '…', f)),
-      );
+      select.replaceChildren(...formats.map((f) => new Option(f ? f.toUpperCase() : '…', f)));
     }
     select.value = record.format ?? formats[0];
     select.disabled = working || !record.formats?.length;
 
     /** @type {HTMLButtonElement} */ ($('.download')).disabled = !ready;
-    this.#renderBucket(record, !!ready, card);
-    this.#section.hidden = false;
-  }
-
-  /**
-   * The save-to-bucket button and the note under the file's size. A copy saved
-   * in another format doesn't count: the button offers to save the current one.
-   * @param {FileRecord} record
-   * @param {boolean} ready
-   * @param {HTMLElement} card
-   */
-  #renderBucket(record, ready, card) {
-    const button = /** @type {HTMLButtonElement} */ (card.querySelector('.store'));
-    const note = /** @type {HTMLElement} */ (card.querySelector('.note'));
-    button.hidden = !this.#canStore;
-
-    const bucket = this.#canStore ? record.bucket : undefined;
-    const isSaving = bucket?.state === 'saving';
-    const isSaved = bucket?.state === 'saved' && bucket.format === record.format;
-
-    button.disabled = !ready || isSaving || isSaved;
-    button.dataset.state = isSaved ? 'saved' : isSaving ? 'saving' : '';
-    const label = isSaved ? 'Saved to bucket' : isSaving ? 'Saving to bucket…' : 'Save to bucket';
-    button.title = label;
-    button.setAttribute('aria-label', label);
-
-    if (isSaving) note.textContent = 'Saving to the bucket…';
-    else if (isSaved) note.textContent = `Saved as ${bucket?.key}`;
-    else if (bucket?.state === 'error') note.textContent = bucket.error ?? 'Could not save to the bucket';
-    else note.textContent = '';
-    note.dataset.tone = isSaved ? 'good' : bucket?.state === 'error' ? 'bad' : '';
+    this.#sync();
+    if (this.#menuId === record.id && !this.#menu.hidden) this.#updateMenu();
   }
 
   /** @param {string} id */
   remove(id) {
+    if (this.#menuId === id) this.#closeMenu();
     this.#cards.get(id)?.remove();
     this.#cards.delete(id);
+    this.#records.delete(id);
     this.#dropPreview(id);
-    if (this.#cards.size === 0) this.#section.hidden = true;
+    this.#sync();
   }
 
   clear() {
     for (const id of [...this.#cards.keys()]) this.remove(id);
   }
 
-  /** @param {FileRecord[]} records */
-  summarize(records) {
+  /**
+   * The line under the page title: how many files, and how much they saved.
+   * @param {FileRecord[]} records
+   * @param {number} [limit] Most files the grid can hold, Infinity for no limit.
+   */
+  summarize(records, limit = Infinity) {
     const saved = records.reduce((sum, r) => {
       if (r.status !== 'ready' || !r.output) return sum;
       return sum + Math.max(0, r.size - r.output.size);
     }, 0);
-    const count = `${records.length} file${records.length === 1 ? '' : 's'}`;
-    this.#summary.innerHTML = '';
-    this.#summary.append(count);
-    if (saved > 0) {
-      const b = document.createElement('b');
-      b.textContent = formatBytes(saved);
-      this.#summary.append(' · ', b, ' saved');
+    const parts = [
+      Number.isFinite(limit)
+        ? `${records.length} of ${limit} files`
+        : `${records.length} ${records.length === 1 ? 'file' : 'files'}`,
+    ];
+    if (saved > 0) parts.push(`${formatBytes(saved)} saved`);
+    this.#summary.textContent = parts.join(' · ');
+  }
+
+  /** Shows the empty state or the grid, and Clear all only when there is something to clear. */
+  #sync() {
+    const any = this.#cards.size > 0;
+    this.#empty.hidden = any;
+    this.#grid.hidden = !any;
+    this.#clear.hidden = !any;
+  }
+
+  /**
+   * What the bucket did with this file. A copy saved in another format doesn't
+   * count: the menu offers to save the current one.
+   * @param {FileRecord} record
+   * @param {HTMLElement} note
+   */
+  #renderNote(record, note) {
+    const bucket = this.#canStore ? record.bucket : undefined;
+    note.title = '';
+    if (bucket?.state === 'saving') {
+      note.textContent = 'Saving to the bucket…';
+    } else if (bucket?.state === 'saved' && bucket.format === record.format) {
+      note.textContent = 'In the bucket';
+      note.title = bucket.key ?? '';
+    } else {
+      note.textContent = '';
+    }
+  }
+
+  /** @param {string} id @param {HTMLElement} opener */
+  #toggleMenu(id, opener) {
+    if (!this.#menu.hidden && this.#menuId === id) this.#closeMenu();
+    else this.#openMenu(id, opener);
+  }
+
+  /**
+   * @param {string} id
+   * @param {HTMLElement} opener The card's menu button, focused again when the menu closes.
+   * @param {{ x: number, y: number }} [point] Where to open, instead of under the button.
+   */
+  #openMenu(id, opener, point) {
+    this.#closeMenu();
+    this.#menuId = id;
+    this.#menuOpener = opener;
+    opener.setAttribute('aria-expanded', 'true');
+    this.#updateMenu();
+    this.#menu.hidden = false;
+
+    const { width, height } = this.#menu.getBoundingClientRect();
+    const anchor = opener.getBoundingClientRect();
+    let left = point ? point.x : anchor.right - width;
+    let top = point ? point.y : anchor.bottom + 4;
+    if (!point && top + height > innerHeight - 8) top = anchor.top - height - 4;
+    left = Math.min(Math.max(8, left), innerWidth - width - 8);
+    top = Math.min(Math.max(8, top), innerHeight - height - 8);
+    this.#menu.style.left = `${left}px`;
+    this.#menu.style.top = `${top}px`;
+
+    this.#menuItems()[0]?.focus();
+  }
+
+  /** @param {{ restoreFocus?: boolean }} [options] */
+  #closeMenu({ restoreFocus = false } = {}) {
+    if (this.#menu.hidden) return;
+    this.#menu.hidden = true;
+    this.#menuOpener?.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) this.#menuOpener?.focus();
+    this.#menuId = '';
+  }
+
+  /** Sets the label and state of Save to bucket for the card the menu is open for. */
+  #updateMenu() {
+    const record = this.#records.get(this.#menuId);
+    if (!record) return;
+    const ready = record.status === 'ready' && !!record.output;
+    const saving = record.bucket?.state === 'saving';
+    const saved = record.bucket?.state === 'saved' && record.bucket.format === record.format;
+    this.#storeItem.disabled = !ready || saving || saved;
+    this.#storeLabel.textContent = saved ? 'Saved to bucket' : saving ? 'Saving…' : 'Save to bucket';
+  }
+
+  /** The menu items that can be used right now. */
+  #menuItems() {
+    return /** @type {HTMLButtonElement[]} */ (
+      [...this.#menu.querySelectorAll('button')].filter((b) => !b.hidden && !b.disabled)
+    );
+  }
+
+  /** @param {KeyboardEvent} e */
+  #onKey(e) {
+    if (this.#menu.hidden) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      this.#closeMenu({ restoreFocus: true });
+    } else if (e.key === 'Tab') {
+      this.#closeMenu();
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      e.preventDefault();
+      const items = this.#menuItems();
+      if (!items.length) return;
+      const at = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
+      const next =
+        e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items[next].focus();
     }
   }
 

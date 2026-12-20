@@ -1,26 +1,25 @@
-/** Picks files from the input or from a drop anywhere on the page. */
+/**
+ * Picks files from the "Choose files" buttons or from a drop anywhere on the
+ * page, which shows a full-page overlay while files are dragged over it.
+ */
 export class Dropzone {
-  #zone;
   #input;
-  #title;
-  #hint;
-  #defaultTitle;
-  #defaultHint;
+  #overlay;
+  #choose;
   #onFiles;
   #depth = 0;
 
   /**
-   * @param {HTMLElement} zone
+   * @param {HTMLElement} root Holds the file input and the overlay (data-dropzone).
    * @param {(files: File[]) => void} onFiles
    */
-  constructor(zone, onFiles) {
-    this.#zone = zone;
-    this.#input = /** @type {HTMLInputElement} */ (zone.querySelector('[data-file-input]'));
+  constructor(root, onFiles) {
+    this.#input = /** @type {HTMLInputElement} */ (root.querySelector('[data-file-input]'));
+    this.#overlay = /** @type {HTMLElement} */ (root.querySelector('[data-overlay]'));
+    this.#choose = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[data-choose]')]);
     this.#onFiles = onFiles;
-    this.#title = /** @type {HTMLElement} */ (zone.querySelector('[data-title]'));
-    this.#hint = /** @type {HTMLElement} */ (zone.querySelector('[data-hint]'));
-    this.#defaultTitle = this.#title.innerHTML;
-    this.#defaultHint = this.#hint.textContent ?? '';
+
+    for (const button of this.#choose) button.addEventListener('click', () => this.#input.click());
 
     this.#input.addEventListener('change', () => {
       this.#emit(this.#input.files);
@@ -30,12 +29,12 @@ export class Dropzone {
     window.addEventListener('dragenter', (e) => {
       if (!this.#hasFiles(e)) return;
       this.#depth++;
-      this.#zone.toggleAttribute('data-active', true);
+      this.#overlay.hidden = false;
     });
     window.addEventListener('dragleave', (e) => {
       if (!this.#hasFiles(e)) return;
       this.#depth = Math.max(0, this.#depth - 1);
-      if (this.#depth === 0) this.#zone.removeAttribute('data-active');
+      if (this.#depth === 0) this.#overlay.hidden = true;
     });
     window.addEventListener('dragover', (e) => {
       if (this.#hasFiles(e)) e.preventDefault();
@@ -44,37 +43,24 @@ export class Dropzone {
       if (!this.#hasFiles(e)) return;
       e.preventDefault();
       this.#depth = 0;
-      this.#zone.removeAttribute('data-active');
+      this.#overlay.hidden = true;
       this.#emit(e.dataTransfer?.files);
     });
   }
 
   /**
-   * Shows how many files are in the grid when it has a limit, and closes the
-   * picker once it is full. A drop is still passed on, so the app can say why
-   * the files didn't fit.
+   * Turns the "Choose files" buttons off once a limited grid is full. A drop is
+   * still passed on, so the app can say why the files didn't fit.
    * @param {number} count
    * @param {number} limit Infinity for no limit.
    */
   setUsage(count, limit) {
-    const limited = Number.isFinite(limit);
-    const full = limited && count >= limit;
-    this.#zone.toggleAttribute('data-full', full);
+    const full = Number.isFinite(limit) && count >= limit;
     this.#input.disabled = full;
-    this.#hint.removeAttribute('data-tone');
-    this.#title.innerHTML = full ? 'Demo limit reached' : this.#defaultTitle;
-    if (!limited) this.#hint.textContent = this.#defaultHint;
-    else if (full) this.#hint.textContent = `${count} of ${limit} files. Remove one to add more.`;
-    else this.#hint.textContent = `Demo: ${count} of ${limit} files`;
-  }
-
-  /**
-   * Replaces the hint with a warning, until the next count.
-   * @param {string} message
-   */
-  warn(message) {
-    this.#hint.textContent = message;
-    this.#hint.dataset.tone = 'bad';
+    for (const button of this.#choose) {
+      button.disabled = full;
+      button.title = full ? `Demo accounts keep up to ${limit} files. Remove one to add more.` : '';
+    }
   }
 
   /** @param {DragEvent} e */

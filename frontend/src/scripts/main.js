@@ -2,14 +2,21 @@ import { accessFor, DEMO_ROLE } from './access.js';
 import { App } from './app.js';
 import { AuthClient } from './auth.js';
 import { CompressClient } from './compress-client.js';
+import { ConfirmDialog } from './confirm-dialog.js';
 import { DemoToast } from './demo-toast.js';
 import { Dropzone } from './dropzone.js';
 import { FileStore } from './file-store.js';
 import { GridView } from './grid-view.js';
 import { LoginView } from './login-view.js';
+import { Toaster } from './toast.js';
 
 /** @param {string} selector */
 const find = (selector) => /** @type {HTMLElement} */ (document.querySelector(selector));
+
+/** Swaps the loading skeleton for the screen that is ready. */
+function ready() {
+  find('[data-boot]').hidden = true;
+}
 
 /** Finds out whether the server wants a sign-in, where it happens and whether there is a demo account. */
 async function serverSettings() {
@@ -34,6 +41,7 @@ async function startApp(auth, user, bucketReady) {
   // Files from before that belong to whoever owns this browser, never to the demo account.
   if (user && user.role !== DEMO_ROLE) await store.adoptLegacy().catch(() => {});
   const dropzone = new Dropzone(find('[data-dropzone]'), (files) => app.add(files));
+  const toaster = new Toaster(find('[data-toaster]'));
   const app = new App({
     store,
     client: new CompressClient(
@@ -51,11 +59,15 @@ async function startApp(auth, user, bucketReady) {
     limit: access.fileLimit,
     onUsage: (count, limit) => dropzone.setUsage(count, limit),
     onRejected: (skipped, limit) =>
-      dropzone.warn(
-        `${skipped} file${skipped === 1 ? '' : 's'} not added. Demo accounts keep up to ${limit} files, remove one to add more.`,
+      toaster.notice(
+        `${skipped === 1 ? '1 file wasn’t' : `${skipped} files weren’t`} added. Demo accounts keep up to ${limit} files. Remove one to add more.`,
       ),
+    notify: toaster,
+    confirm: new ConfirmDialog(/** @type {HTMLDialogElement} */ (find('[data-confirm]'))),
   });
   app.start();
+  document.title = 'Files · compress-it';
+  ready();
   find('[data-app]').hidden = false;
 }
 
@@ -67,6 +79,8 @@ async function boot() {
   const user = await auth.user().catch(() => null);
   if (!user) {
     const login = new LoginView(find('[data-login]'), auth, () => location.reload());
+    document.title = 'Sign in · compress-it';
+    ready();
     login.show();
     if (demo) new DemoToast(find('[data-demo]'), auth, () => location.reload()).show();
     return;
