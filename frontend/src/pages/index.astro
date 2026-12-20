@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import Dropzone from '../components/Dropzone.astro';
 import FileGrid from '../components/FileGrid.astro';
+import Login from '../components/Login.astro';
 ---
 
 <!doctype html>
@@ -21,9 +22,16 @@ import FileGrid from '../components/FileGrid.astro';
       <header class="top">
         <h1 class="brand">compress<span>·</span>it</h1>
         <p class="tagline">Make files lighter. Everything stays on your machine.</p>
+        <p class="account" data-account hidden>
+          <span data-user></span>
+          <button class="link" type="button" data-signout>Sign out</button>
+        </p>
       </header>
-      <Dropzone />
-      <FileGrid />
+      <Login />
+      <div data-app hidden>
+        <Dropzone />
+        <FileGrid />
+      </div>
     </main>
     <script>
       import '../scripts/main.js';

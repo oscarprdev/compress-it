@@ -1,0 +1,30 @@
+<section class="login" data-login hidden>
+  <div data-form>
+    <h2 data-title>Sign in</h2>
+    <form class="login-form" novalidate>
+      <label data-name hidden>
+        <span>Name</span>
+        <input name="name" type="text" autocomplete="name" />
+      </label>
+      <label>
+        <span>Email</span>
+        <input name="email" type="email" autocomplete="email" required />
+      </label>
+      <label>
+        <span>Password</span>
+        <input name="password" type="password" autocomplete="current-password" required data-password />
+      </label>
+      <p class="login-error" role="alert" data-error hidden></p>
+      <button class="btn primary" type="submit" data-submit>Sign in</button>
+    </form>
+    <p class="login-links">
+      <a href="#" target="_blank" rel="noreferrer" data-forgot>Forgot password?</a>
+      <button class="link" type="button" data-toggle>Create an account</button>
+    </p>
+  </div>
+  <div data-sent hidden>
+    <h2>Check your email</h2>
+    <p class="muted">We sent you a link to verify your address. Open it, then sign in.</p>
+    <button class="btn" type="button" data-back>Back to sign in</button>
+  </div>
+</section>
