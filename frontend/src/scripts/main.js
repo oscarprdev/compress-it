@@ -43,7 +43,7 @@ function startApp(auth, user, bucketReady) {
         },
       },
     ),
-    view: new GridView(document),
+    view: new GridView(document, { canStore: access.canStore }),
     limit: access.fileLimit,
     onUsage: (count, limit) => dropzone.setUsage(count, limit),
     onRejected: (skipped, limit) =>

@@ -69,6 +69,7 @@ export class App {
     view.bind({
       onFormat: (id, format) => this.#enqueue(id, format),
       onRetry: (id) => this.#enqueue(id),
+      onStore: (id) => this.save(id),
       onDownload: (id) => this.download(id),
       onRemove: (id) => this.remove(id),
       onClear: () => this.clear(),
@@ -78,6 +79,11 @@ export class App {
   async start() {
     const records = await this.#store.all();
     for (const record of records) {
+      // A save that was still running when the page closed never finished.
+      if (record.bucket?.state === 'saving') {
+        record.bucket = undefined;
+        await this.#store.put(record);
+      }
       this.#view.render(record);
       // Finish files that were still compressing when the page closed.
       if (record.status === 'working') this.#enqueue(record.id);
@@ -133,6 +139,40 @@ export class App {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /**
+   * Saves the current compressed file in the bucket. The server refuses users
+   * without the permission, so a hidden button isn't the only guard.
+   * @param {string} id
+   */
+  async save(id) {
+    const record = await this.#store.get(id);
+    if (!record?.output || record.bucket?.state === 'saving') return;
+    const format = record.format ?? '';
+    const { output, outputName = record.name } = record;
+
+    await this.#setBucket(id, { state: 'saving', format });
+    try {
+      const key = await this.#client.store(output, outputName);
+      await this.#setBucket(id, { state: 'saved', format, key });
+    } catch (err) {
+      await this.#setBucket(id, { state: 'error', format, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  /**
+   * Updates only the bucket state, on the latest copy of the record: the file
+   * may have been converted or removed while it was uploading.
+   * @param {string} id
+   * @param {FileRecord['bucket']} bucket
+   */
+  async #setBucket(id, bucket) {
+    const record = await this.#store.get(id);
+    if (!record) return;
+    record.bucket = bucket;
+    await this.#store.put(record);
+    this.#view.render(record);
+  }
+
   /** @param {string} id */
   async remove(id) {
     this.#latest.delete(id);
@@ -162,6 +202,7 @@ export class App {
 
     record.status = 'working';
     record.error = undefined;
+    if (record.bucket?.state === 'error') record.bucket = undefined;
     if (format) record.format = format;
     await this.#store.put(record);
     this.#view.render(record);
@@ -177,25 +218,30 @@ export class App {
     const isCurrent = () => this.#latest.get(id) === token;
     if (!isCurrent()) return;
 
-    const record = await this.#store.get(id);
-    if (!record) return;
+    const source = await this.#store.get(id);
+    if (!source) return;
 
+    /** @type {Partial<FileRecord>} */
+    let changes;
     try {
-      const result = await this.#client.compress(record.original, record.name, record.format);
+      const result = await this.#client.compress(source.original, source.name, source.format);
       if (!isCurrent()) return;
-      Object.assign(record, {
+      changes = {
         status: 'ready',
         format: result.format,
         formats: result.formats,
         output: result.blob,
         outputName: result.filename,
-      });
+      };
     } catch (err) {
       if (!isCurrent()) return;
-      record.status = 'error';
-      record.error = err instanceof Error ? err.message : String(err);
+      changes = { status: 'error', error: err instanceof Error ? err.message : String(err) };
     }
 
+    // Read it again: a save may have updated the bucket state while this compressed.
+    const record = await this.#store.get(id);
+    if (!record) return;
+    Object.assign(record, changes);
     await this.#store.put(record);
     this.#view.render(record);
     await this.#summarize();

@@ -7,6 +7,7 @@ import { extensionOf, formatBytes, savedPercent } from './format.js';
  * @property {(id: string, format: string) => void} onFormat
  * @property {(id: string) => void} onDownload
  * @property {(id: string) => void} onRetry
+ * @property {(id: string) => void} onStore
  * @property {(id: string) => void} onRemove
  * @property {() => void} onClear
  */
@@ -23,9 +24,14 @@ export class GridView {
   #previews = new Map();
   /** @type {GridHandlers | undefined} */
   #handlers;
+  #canStore;
 
-  /** @param {Document} root */
-  constructor(root) {
+  /**
+   * @param {Document} root
+   * @param {{ canStore?: boolean }} [options] canStore shows the save-to-bucket button on each card.
+   */
+  constructor(root, { canStore = false } = {}) {
+    this.#canStore = canStore;
     this.#section = /** @type {HTMLElement} */ (root.querySelector('[data-files]'));
     this.#grid = /** @type {HTMLElement} */ (root.querySelector('[data-grid]'));
     this.#summary = /** @type {HTMLElement} */ (root.querySelector('[data-summary]'));
@@ -44,6 +50,7 @@ export class GridView {
       if (!button || !id) return;
       if (button.classList.contains('download')) this.#handlers?.onDownload(id);
       if (button.classList.contains('retry')) this.#handlers?.onRetry(id);
+      if (button.classList.contains('store')) this.#handlers?.onStore(id);
       if (button.classList.contains('remove')) this.#handlers?.onRemove(id);
     });
 
@@ -111,7 +118,37 @@ export class GridView {
     select.disabled = working || !record.formats?.length;
 
     /** @type {HTMLButtonElement} */ ($('.download')).disabled = !ready;
+    this.#renderBucket(record, !!ready, card);
     this.#section.hidden = false;
+  }
+
+  /**
+   * The save-to-bucket button and the note under the file's size. A copy saved
+   * in another format doesn't count: the button offers to save the current one.
+   * @param {FileRecord} record
+   * @param {boolean} ready
+   * @param {HTMLElement} card
+   */
+  #renderBucket(record, ready, card) {
+    const button = /** @type {HTMLButtonElement} */ (card.querySelector('.store'));
+    const note = /** @type {HTMLElement} */ (card.querySelector('.note'));
+    button.hidden = !this.#canStore;
+
+    const bucket = this.#canStore ? record.bucket : undefined;
+    const isSaving = bucket?.state === 'saving';
+    const isSaved = bucket?.state === 'saved' && bucket.format === record.format;
+
+    button.disabled = !ready || isSaving || isSaved;
+    button.dataset.state = isSaved ? 'saved' : isSaving ? 'saving' : '';
+    const label = isSaved ? 'Saved to bucket' : isSaving ? 'Saving to bucket…' : 'Save to bucket';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+
+    if (isSaving) note.textContent = 'Saving to the bucket…';
+    else if (isSaved) note.textContent = `Saved as ${bucket?.key}`;
+    else if (bucket?.state === 'error') note.textContent = bucket.error ?? 'Could not save to the bucket';
+    else note.textContent = '';
+    note.dataset.tone = isSaved ? 'good' : bucket?.state === 'error' ? 'bad' : '';
   }
 
   /** @param {string} id */
