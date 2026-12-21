@@ -48,9 +48,14 @@ a {
   color: inherit;
 }
 
-/* Custom interactive elements get the same soft ring as the shadcn ones. */
+/*
+ * Custom interactive elements get the same soft ring as the shadcn ones. The
+ * transparent outline is what shows in Windows high contrast, which drops
+ * box-shadow.
+ */
 :focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
 }
 
@@ -84,11 +89,8 @@ a {
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color 0.15s, color 0.15s, opacity 0.15s;
-}
-
-.btn:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--primary) 80%, transparent);
 }
 
 .btn:active:not(:disabled) {
@@ -111,26 +113,38 @@ a {
   color: var(--secondary-foreground);
 }
 
-.btn-secondary:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--secondary) 80%, transparent);
-}
-
 .btn-ghost {
   background: transparent;
   color: var(--foreground);
 }
 
-.btn-ghost:hover:not(:disabled) {
-  background: var(--muted);
-}
-
 .btn-destructive {
   background: color-mix(in oklab, var(--destructive) 10%, transparent);
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 
-.btn-destructive:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--destructive) 20%, transparent);
+/* Hover only where there is a pointer that hovers, so taps don't leave it stuck on. */
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--primary) 80%, transparent);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--secondary) 80%, transparent);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--muted);
+  }
+
+  .btn-destructive:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--destructive) 16%, transparent);
+  }
+
+  .link:hover {
+    color: var(--foreground);
+    text-decoration: underline;
+  }
 }
 
 .btn-lg {
@@ -174,11 +188,7 @@ a {
   text-decoration: none;
   text-underline-offset: 4px;
   cursor: pointer;
-}
-
-.link:hover {
-  color: var(--foreground);
-  text-decoration: underline;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Inputs */
@@ -187,12 +197,19 @@ a {
   width: 100%;
   height: 2.5rem;
   padding: 0 1rem;
-  border: 1px solid var(--input);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-4xl);
   background: color-mix(in oklab, var(--input) 30%, transparent);
   color: var(--foreground);
-  font: 0.875rem var(--font-sans);
+  /* 16px on phones, so iOS doesn't zoom in on focus. */
+  font: 1rem var(--font-sans);
   transition: box-shadow 0.15s, border-color 0.15s;
+}
+
+@media (min-width: 40rem) {
+  .input {
+    font-size: 0.875rem;
+  }
 }
 
 .input::placeholder {
@@ -235,14 +252,15 @@ a {
 
 .caption {
   color: var(--muted-foreground);
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 
 .error-text {
-  color: var(--destructive);
+  color: var(--destructive-text);
   font-size: 0.875rem;
+  line-height: 1.45;
 }
 
 @media (prefers-reduced-motion: reduce) {

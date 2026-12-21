@@ -18,9 +18,16 @@
   --accent: oklch(0.94 0.004 75);
   --accent-foreground: oklch(0.24 0.006 60);
   --destructive: oklch(0.577 0.245 27.325);
+  /* Destructive text: 5.6:1 on its own 10% tint, 6.4:1 on the page. */
+  --destructive-text: oklch(0.5 0.2 27.325);
   --border: oklch(0.2 0.006 60 / 8%);
   --input: oklch(0.2 0.006 60 / 10%);
+  /* Field edges need 3:1 against the page; --input alone is 1.2:1. */
+  --input-border: oklch(0.2 0.006 60 / 50%);
   --ring: oklch(0.6 0.008 60);
+  --scrim: oklch(0 0 0 / 80%);
+  /* A hairline that keeps white or black images from melting into the tile. */
+  --image-outline: oklch(0 0 0 / 10%);
 
   --radius: 0.625rem;
   --radius-sm: calc(var(--radius) * 0.6);
@@ -58,8 +65,11 @@
     --accent: oklch(0.26 0.004 60);
     --accent-foreground: oklch(0.96 0.002 75);
     --destructive: oklch(0.704 0.191 22.216);
+    --destructive-text: oklch(0.704 0.191 22.216);
     --border: oklch(1 0 0 / 8%);
     --input: oklch(1 0 0 / 12%);
+    --input-border: oklch(1 0 0 / 40%);
     --ring: oklch(0.55 0.006 60);
+    --image-outline: oklch(1 0 0 / 10%);
   }
 }

@@ -21,11 +21,13 @@
   gap: 0.625rem;
   max-width: min(26rem, 100%);
   padding: 0.75rem 1rem;
+  /* Transparent until Windows high contrast draws it: the shadow ring is dropped there. */
+  border: 1px solid transparent;
   border-radius: var(--radius-2xl);
   background: var(--popover);
   color: var(--popover-foreground);
   font-size: 0.875rem;
-  line-height: 1.25rem;
+  line-height: 1.45;
   box-shadow: var(--ring-soft), var(--shadow-lg);
   pointer-events: auto;
   animation: toast-in 0.2s ease-out;
@@ -67,6 +69,7 @@
   min-width: 11rem;
   max-width: min(18rem, calc(100% - 1rem));
   padding: 0.25rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-2xl);
   background: var(--popover);
   color: var(--popover-foreground);
@@ -91,16 +94,28 @@
   border-radius: var(--radius-xl);
   background: none;
   color: inherit;
-  font: 500 0.875rem/1.25rem var(--font-sans);
+  font: 500 0.875rem/1.45 var(--font-sans);
   text-align: start;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.menu-item:hover:not(:disabled),
 .menu-item:focus-visible {
   background: var(--accent);
   color: var(--accent-foreground);
   box-shadow: none;
+}
+
+@media (hover: hover) {
+  .menu-item:hover:not(:disabled) {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  .menu-item[data-destructive]:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--destructive) 10%, transparent);
+    color: var(--destructive-text);
+  }
 }
 
 .menu-item:disabled {
@@ -115,13 +130,12 @@
 }
 
 .menu-item[data-destructive] {
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 
-.menu-item[data-destructive]:hover:not(:disabled),
 .menu-item[data-destructive]:focus-visible {
   background: color-mix(in oklab, var(--destructive) 10%, transparent);
-  color: var(--destructive);
+  color: var(--destructive-text);
 }
 
 /* The file the menu acts on, in full: the card cuts long names short. */
@@ -155,7 +169,7 @@
   padding: 1.5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-4xl);
   background: var(--popover);
   color: var(--popover-foreground);
@@ -167,7 +181,7 @@
 }
 
 .dialog::backdrop {
-  background: rgb(0 0 0 / 80%);
+  background: var(--scrim);
   backdrop-filter: blur(4px);
 }
 
@@ -185,7 +199,7 @@
 
 .dialog-title {
   font-size: 1.125rem;
-  line-height: 1.75rem;
+  line-height: 1.4;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -194,6 +208,7 @@
   margin-top: 0.5rem;
   color: var(--muted-foreground);
   font-size: 0.875rem;
+  line-height: 1.5;
 }
 
 .dialog-footer {
@@ -211,18 +226,20 @@
   z-index: 30;
   width: min(22rem, calc(100% - 2rem));
   padding: 0.5rem;
+  border: 1px solid transparent;
   border-radius: var(--radius-3xl);
   background: var(--popover);
   color: var(--popover-foreground);
   box-shadow: var(--ring-soft), var(--shadow-xl);
 }
 
+/* Concentric with the panel: its radius minus the panel's padding. */
 .panel-row {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   padding: 0.625rem 0.75rem;
-  border-radius: var(--radius-2xl);
+  border-radius: calc(var(--radius-3xl) - 0.5rem);
 }
 
 .panel-text {
