@@ -6,6 +6,7 @@ export class Dropzone {
   #input;
   #overlay;
   #choose;
+  #limit;
   #onFiles;
   #depth = 0;
 
@@ -17,6 +18,7 @@ export class Dropzone {
     this.#input = /** @type {HTMLInputElement} */ (root.querySelector('[data-file-input]'));
     this.#overlay = /** @type {HTMLElement} */ (root.querySelector('[data-overlay]'));
     this.#choose = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[data-choose]')]);
+    this.#limit = /** @type {HTMLElement | null} */ (document.querySelector('[data-limit]'));
     this.#onFiles = onFiles;
 
     for (const button of this.#choose) button.addEventListener('click', () => this.#input.click());
@@ -49,17 +51,19 @@ export class Dropzone {
   }
 
   /**
-   * Turns the "Choose files" buttons off once a limited grid is full. A drop is
-   * still passed on, so the app can say why the files didn't fit.
+   * Turns the "Choose files" buttons off once a limited grid is full and says
+   * why next to them. A drop is still passed on, so the app can say why the
+   * files didn't fit.
    * @param {number} count
    * @param {number} limit Infinity for no limit.
    */
   setUsage(count, limit) {
     const full = Number.isFinite(limit) && count >= limit;
     this.#input.disabled = full;
-    for (const button of this.#choose) {
-      button.disabled = full;
-      button.title = full ? `Demo accounts keep up to ${limit} files. Remove one to add more.` : '';
+    for (const button of this.#choose) button.disabled = full;
+    if (this.#limit) {
+      this.#limit.textContent = full ? `Demo accounts keep up to ${limit} files. Remove one to add another.` : '';
+      this.#limit.hidden = !full;
     }
   }
 

@@ -21,11 +21,14 @@ export class GridView {
   #empty;
   #summary;
   #clear;
+  #headActions;
   #template;
   #menu;
   #storeItem;
   #storeLabel;
   #separator;
+  #menuName;
+  #menuKey;
   #canStore;
   /** @type {Map<string, HTMLElement>} */
   #cards = new Map();
@@ -50,11 +53,14 @@ export class GridView {
     this.#empty = find('[data-empty]');
     this.#summary = find('[data-summary]');
     this.#clear = find('[data-clear]');
+    this.#headActions = find('[data-head-actions]');
     this.#template = /** @type {HTMLTemplateElement} */ (root.querySelector('[data-card-template]'));
     this.#menu = find('[data-menu]');
     this.#storeItem = /** @type {HTMLButtonElement} */ (find('[data-action="store"]'));
     this.#storeLabel = find('[data-store-label]');
     this.#separator = find('[data-menu-separator]');
+    this.#menuName = find('[data-menu-name]');
+    this.#menuKey = find('[data-menu-key]');
     this.#canStore = canStore;
     this.#storeItem.hidden = !canStore;
     this.#separator.hidden = !canStore;
@@ -115,11 +121,11 @@ export class GridView {
   }
 
   /**
-   * Creates or updates the card of a record.
+   * Creates or updates the card of a record. New cards go in date order, newest
+   * first, so a file brought back with Undo returns to where it was.
    * @param {FileRecord} record
-   * @param {{ prepend?: boolean }} [options]
    */
-  render(record, { prepend = false } = {}) {
+  render(record) {
     this.#records.set(record.id, record);
     let card = this.#cards.get(record.id);
     if (!card) {
@@ -127,9 +133,11 @@ export class GridView {
         /** @type {DocumentFragment} */ (this.#template.content.cloneNode(true)).firstElementChild
       );
       card.dataset.id = record.id;
+      const next = [.../** @type {HTMLCollectionOf<HTMLElement>} */ (this.#grid.children)].find(
+        (el) => (this.#records.get(el.dataset.id ?? '')?.createdAt ?? 0) < record.createdAt,
+      );
+      this.#grid.insertBefore(card, next ?? null);
       this.#cards.set(record.id, card);
-      if (prepend) this.#grid.prepend(card);
-      else this.#grid.append(card);
     }
 
     const working = record.status === 'working';
@@ -138,9 +146,7 @@ export class GridView {
 
     const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (card.querySelector(sel));
 
-    const name = $('.name');
-    name.textContent = record.name;
-    name.title = record.name;
+    $('.name').textContent = record.name;
     $('.more').setAttribute('aria-label', `Actions for ${record.name}`);
 
     $('.ext').textContent = extensionOf(ready ? record.outputName ?? record.name : record.name);
@@ -207,12 +213,15 @@ export class GridView {
     this.#summary.textContent = parts.join(' · ');
   }
 
-  /** Shows the empty state or the grid, and Clear all only when there is something to clear. */
+  /**
+   * Shows the empty state or the grid. The header actions only show next to
+   * the grid, so the empty state's Choose files is the one primary button.
+   */
   #sync() {
     const any = this.#cards.size > 0;
     this.#empty.hidden = any;
     this.#grid.hidden = !any;
-    this.#clear.hidden = !any;
+    this.#headActions.hidden = !any;
   }
 
   /**
@@ -223,12 +232,10 @@ export class GridView {
    */
   #renderNote(record, note) {
     const bucket = this.#canStore ? record.bucket : undefined;
-    note.title = '';
     if (bucket?.state === 'saving') {
       note.textContent = 'Saving to the bucket…';
-    } else if (bucket?.state === 'saved' && bucket.format === record.format) {
+    } else if (this.#savedKey(record)) {
       note.textContent = 'In the bucket';
-      note.title = bucket.key ?? '';
     } else {
       note.textContent = '';
     }
@@ -255,7 +262,9 @@ export class GridView {
 
     const { width, height } = this.#menu.getBoundingClientRect();
     const anchor = opener.getBoundingClientRect();
-    let left = point ? point.x : anchor.right - width;
+    // Line the menu up with the button's end edge, which is its left edge in right-to-left text.
+    const rtl = getComputedStyle(opener).direction === 'rtl';
+    let left = point ? point.x : rtl ? anchor.left : anchor.right - width;
     let top = point ? point.y : anchor.bottom + 4;
     if (!point && top + height > innerHeight - 8) top = anchor.top - height - 4;
     left = Math.min(Math.max(8, left), innerWidth - width - 8);
@@ -275,13 +284,31 @@ export class GridView {
     this.#menuId = '';
   }
 
-  /** Sets the label and state of Save to bucket for the card the menu is open for. */
+  /**
+   * Where the current format of the file sits in the bucket, '' when it isn't there.
+   * @param {FileRecord} record
+   */
+  #savedKey(record) {
+    const bucket = this.#canStore ? record.bucket : undefined;
+    if (bucket?.state !== 'saved' || bucket.format !== record.format) return '';
+    return bucket.key || record.outputName || record.name;
+  }
+
+  /**
+   * Fills the menu for the card it is open for: the full file name, which the
+   * card cuts short, where it sits in the bucket, and the state of Save to bucket.
+   */
   #updateMenu() {
     const record = this.#records.get(this.#menuId);
     if (!record) return;
+    const key = this.#savedKey(record);
+    this.#menuName.textContent = record.name;
+    this.#menuKey.textContent = key ? `In the bucket as ${key}` : '';
+    this.#menuKey.hidden = !key;
+
     const ready = record.status === 'ready' && !!record.output;
     const saving = record.bucket?.state === 'saving';
-    const saved = record.bucket?.state === 'saved' && record.bucket.format === record.format;
+    const saved = !!key;
     this.#storeItem.disabled = !ready || saving || saved;
     this.#storeLabel.textContent = saved ? 'Saved to bucket' : saving ? 'Saving…' : 'Save to bucket';
   }

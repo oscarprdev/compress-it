@@ -17,9 +17,10 @@ import Icon from './Icon.astro';
     <div class="head-text">
       <h1 class="title">Your files</h1>
       <p class="summary" data-summary aria-live="polite"></p>
+      <p class="caption limit" data-limit hidden></p>
     </div>
-    <div class="head-actions">
-      <button type="button" class="btn btn-ghost btn-quiet" data-clear hidden>Clear all</button>
+    <div class="head-actions" data-head-actions hidden>
+      <button type="button" class="btn btn-ghost btn-quiet" data-clear>Clear all</button>
       <button type="button" class="btn" data-choose>Choose files</button>
     </div>
   </div>
@@ -34,13 +35,18 @@ import Icon from './Icon.astro';
         Drop files anywhere on this page, or choose them from your computer. They stay in this browser.
       </p>
     </div>
-    <button type="button" class="btn btn-secondary" data-choose>Choose files</button>
+    <button type="button" class="btn btn-lg" data-choose>Choose files</button>
   </div>
 
   <ul class="grid" data-grid hidden></ul>
 </section>
 
-<div class="menu" role="menu" data-menu hidden>
+<div class="menu" role="menu" aria-labelledby="menu-name" data-menu hidden>
+  <div class="menu-label" role="none">
+    <p class="menu-name" id="menu-name" data-menu-name></p>
+    <p class="caption" data-menu-key hidden></p>
+  </div>
+  <div class="menu-separator" role="none"></div>
   <button type="button" class="menu-item" role="menuitem" data-action="store">
     <Icon icon={CloudUploadIcon} />
     <span data-store-label>Save to bucket</span>

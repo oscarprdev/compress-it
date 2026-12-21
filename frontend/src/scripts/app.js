@@ -147,7 +147,7 @@ export class App {
         status: 'working',
       };
       await this.#store.put(record);
-      this.#view.render(record, { prepend: true });
+      this.#view.render(record);
       this.#enqueue(record.id);
     }
     await this.#countChanged();

@@ -11,7 +11,9 @@
   width: 100%;
   max-width: 72rem;
   margin-inline: auto;
-  padding-inline: 1.25rem;
+  /* Clear the notch in landscape: viewport-fit=cover lets the page run under it. */
+  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-right: max(1.25rem, env(safe-area-inset-right));
 }
 
 .topbar {
@@ -23,6 +25,7 @@
 }
 
 .brand {
+  flex: none;
   border-radius: var(--radius-lg);
   font-size: 0.875rem;
   font-weight: 600;
@@ -65,7 +68,8 @@
 @media (min-width: 40rem) {
   .topbar,
   .page {
-    padding-inline: 2.5rem;
+    padding-left: max(2.5rem, env(safe-area-inset-left));
+    padding-right: max(2.5rem, env(safe-area-inset-right));
   }
 
   .page {
@@ -170,7 +174,8 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  /* min() keeps one column from overflowing at 320px or 200% zoom. */
+  grid-template-columns: repeat(auto-fill, minmax(min(12.5rem, 100%), 1fr));
   gap: 1.75rem 1rem;
   margin: 0;
   padding: 0;
@@ -248,8 +253,8 @@
 
 .more {
   position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.5rem;
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -291,7 +296,7 @@
 
 .saving:not(:empty)::before {
   content: '·';
-  margin-right: 0.375rem;
+  margin-inline-end: 0.375rem;
 }
 
 .note,
@@ -323,7 +328,8 @@
 .select select {
   width: 100%;
   height: 2rem;
-  padding: 0 1.75rem 0 0.75rem;
+  padding-block: 0;
+  padding-inline: 0.75rem 1.75rem;
   border: 0;
   border-radius: var(--radius-4xl);
   background: var(--secondary);
@@ -341,8 +347,8 @@
 
 .select svg {
   position: absolute;
-  top: 50%;
-  right: 0.625rem;
+  inset-block-start: 50%;
+  inset-inline-end: 0.625rem;
   width: 0.875rem;
   height: 0.875rem;
   translate: 0 -50%;
@@ -394,5 +400,6 @@
 .sk-line {
   width: 60%;
   height: 0.875rem;
-  margin: 0.625rem 0 0 0.25rem;
+  margin-block-start: 0.625rem;
+  margin-inline-start: 0.25rem;
 }
