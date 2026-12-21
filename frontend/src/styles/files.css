@@ -188,13 +188,19 @@
   flex-direction: column;
   gap: 0.625rem;
   min-width: 0;
-  animation: card-in 0.2s ease-out;
+  animation: fade-in 0.2s ease-out;
 }
 
 @keyframes card-in {
   from {
     opacity: 0;
     transform: translateY(0.25rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card {
+    animation-name: card-in;
   }
 }
 

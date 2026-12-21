@@ -263,11 +263,24 @@ a {
   line-height: 1.45;
 }
 
+/* Shared enter for things that fade in. Movement is added per component, only without reduced motion. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * Reduced motion keeps fades and the spinner, which carry meaning, and drops
+ * movement: each component adds its rise or scale under no-preference, and
+ * the press nudge goes here.
+ */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
+  .btn:active:not(:disabled) {
+    translate: none;
+  }
+
+  .spinner svg {
+    animation-duration: 2s;
   }
 }

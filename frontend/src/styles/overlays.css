@@ -30,12 +30,12 @@
   line-height: 1.45;
   box-shadow: var(--ring-soft), var(--shadow-lg);
   pointer-events: auto;
-  animation: toast-in 0.2s ease-out;
+  animation: fade-in 0.2s ease-out;
 }
 
 .toast[data-leaving] {
   opacity: 0;
-  transition: opacity 0.2s;
+  transition: opacity 0.15s ease-in;
 }
 
 .toast svg {
@@ -61,6 +61,13 @@
   }
 }
 
+/* The rise only for people who haven't asked for less motion; everyone gets the fade. */
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation-name: toast-in;
+  }
+}
+
 /* Item menu, shared by every card. */
 
 .menu {
@@ -73,15 +80,8 @@
   border-radius: var(--radius-2xl);
   background: var(--popover);
   color: var(--popover-foreground);
+  /* No opening animation: it opens many times a session and should feel instant. */
   box-shadow: var(--ring-soft), var(--shadow-2xl);
-  animation: menu-in 0.12s ease-out;
-}
-
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    scale: 0.96;
-  }
 }
 
 .menu-item {
@@ -174,21 +174,56 @@
   background: var(--popover);
   color: var(--popover-foreground);
   box-shadow: var(--ring-soft), var(--shadow-xl);
+  /* Leaving: quicker than arriving. allow-discrete keeps it in the top layer while it fades. */
+  opacity: 0;
+  transition:
+    opacity 0.1s ease-in,
+    scale 0.1s ease-in,
+    overlay 0.1s allow-discrete,
+    display 0.1s allow-discrete;
 }
 
 .dialog[open] {
-  animation: dialog-in 0.15s ease-out;
+  opacity: 1;
+  transition-duration: 0.15s;
+  transition-timing-function: ease-out;
 }
 
 .dialog::backdrop {
   background: var(--scrim);
   backdrop-filter: blur(4px);
+  opacity: 0;
+  transition:
+    opacity 0.1s ease-in,
+    overlay 0.1s allow-discrete,
+    display 0.1s allow-discrete;
 }
 
-@keyframes dialog-in {
-  from {
+.dialog[open]::backdrop {
+  opacity: 1;
+  transition-duration: 0.15s;
+}
+
+@starting-style {
+  .dialog[open],
+  .dialog[open]::backdrop {
     opacity: 0;
-    scale: 0.96;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog {
+    scale: 0.98;
+  }
+
+  .dialog[open] {
+    scale: 1;
+  }
+
+  @starting-style {
+    .dialog[open] {
+      scale: 0.98;
+    }
   }
 }
 
