@@ -1,5 +1,6 @@
 ---
 import { Cancel01Icon, Loading03Icon } from '@hugeicons/core-free-icons';
+import { DEMO_FILE_LIMIT } from '../scripts/access.js';
 import Icon from './Icon.astro';
 ---
 
@@ -11,25 +12,25 @@ import Icon from './Icon.astro';
         <p class="auth-intro" data-intro>Sign in to compress and convert your files.</p>
       </div>
       <form class="login-form" novalidate>
-        <label data-name hidden>
-          <span class="sr-only">Name</span>
-          <input class="input" name="name" type="text" autocomplete="name" placeholder="Name" />
+        <label class="field" data-name hidden>
+          <span class="field-label">Name</span>
+          <input class="input" name="name" type="text" autocomplete="name" />
         </label>
-        <label>
-          <span class="sr-only">Email</span>
-          <input class="input" name="email" type="email" autocomplete="email" placeholder="Email" required />
-        </label>
-        <label>
-          <span class="sr-only">Password</span>
+        <label class="field">
+          <span class="field-label">Email</span>
           <input
             class="input"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            placeholder="Password"
+            name="email"
+            type="email"
+            autocomplete="email"
+            spellcheck="false"
+            placeholder="name@example.com"
             required
-            data-password
           />
+        </label>
+        <label class="field">
+          <span class="field-label">Password</span>
+          <input class="input" name="password" type="password" autocomplete="current-password" required data-password />
         </label>
         <p class="error-text" role="alert" data-error hidden></p>
         <button class="btn btn-lg" type="submit" data-submit>
@@ -56,14 +57,14 @@ import Icon from './Icon.astro';
 <aside class="panel" role="status" data-demo hidden>
   <div class="panel-row">
     <div class="panel-text">
-      <p class="panel-title">Try the demo</p>
-      <p class="caption">No account needed.</p>
+      <p class="panel-title">Try it without an account</p>
+      <p class="caption">Up to {DEMO_FILE_LIMIT} files, and no saving to the bucket.</p>
     </div>
     <button type="button" class="btn btn-secondary btn-xs" data-demo-try>
       <span class="spinner" data-demo-spinner hidden><Icon icon={Loading03Icon} /></span>
-      Try demo
+      Open demo
     </button>
-    <button type="button" class="btn btn-ghost btn-icon-sm btn-quiet" aria-label="Dismiss" data-demo-close>
+    <button type="button" class="btn btn-ghost btn-icon-sm btn-quiet" aria-label="Dismiss demo offer" data-demo-close>
       <Icon icon={Cancel01Icon} />
     </button>
   </div>

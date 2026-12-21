@@ -1,4 +1,4 @@
-import { extensionOf, formatBytes, savedPercent } from './format.js';
+import { extensionOf, formatBytes, formatChange, formatNumber, plural } from './format.js';
 
 /** @typedef {import('./file-store.js').FileRecord} FileRecord */
 
@@ -156,14 +156,13 @@ export class GridView {
     const saving = $('.saving');
     if (ready && record.output) {
       sizes.textContent = `${formatBytes(record.size)} → ${formatBytes(record.output.size)}`;
-      const percent = savedPercent(record.size, record.output.size);
-      saving.textContent = percent > 0 ? `−${percent}%` : percent < 0 ? `+${-percent}%` : '0%';
+      saving.textContent = formatChange(record.size, record.output.size);
     } else {
       sizes.textContent = working ? `${formatBytes(record.size)} · Compressing` : formatBytes(record.size);
       saving.textContent = '';
     }
 
-    $('.error').textContent = record.status === 'error' ? record.error ?? 'Something went wrong.' : '';
+    $('.error').textContent = record.status === 'error' ? record.error ?? 'Couldn’t compress this file. Try again.' : '';
     this.#renderNote(record, $('.note'));
 
     const select = /** @type {HTMLSelectElement} */ ($('.format'));
@@ -206,8 +205,8 @@ export class GridView {
     }, 0);
     const parts = [
       Number.isFinite(limit)
-        ? `${records.length} of ${limit} files`
-        : `${records.length} ${records.length === 1 ? 'file' : 'files'}`,
+        ? `${formatNumber(records.length)} of ${plural(limit, { one: '{n} file', other: '{n} files' })}`
+        : plural(records.length, { one: '{n} file', other: '{n} files' }),
     ];
     if (saved > 0) parts.push(`${formatBytes(saved)} saved`);
     this.#summary.textContent = parts.join(' · ');

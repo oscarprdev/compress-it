@@ -6,6 +6,7 @@ import { ConfirmDialog } from './confirm-dialog.js';
 import { DemoToast } from './demo-toast.js';
 import { Dropzone } from './dropzone.js';
 import { FileStore } from './file-store.js';
+import { plural } from './format.js';
 import { GridView } from './grid-view.js';
 import { LoginView } from './login-view.js';
 import { Toaster } from './toast.js';
@@ -60,7 +61,7 @@ async function startApp(auth, user, bucketReady) {
     onUsage: (count, limit) => dropzone.setUsage(count, limit),
     onRejected: (skipped, limit) =>
       toaster.notice(
-        `${skipped === 1 ? '1 file wasn’t' : `${skipped} files weren’t`} added. Demo accounts keep up to ${limit} files. Remove one to add more.`,
+        `${plural(skipped, { one: '{n} file wasn’t added.', other: '{n} files weren’t added.' })} Demo accounts keep up to ${plural(limit, { one: '{n} file', other: '{n} files' })}. Remove one to add another.`,
       ),
     notify: toaster,
     confirm: new ConfirmDialog(/** @type {HTMLDialogElement} */ (find('[data-confirm]'))),

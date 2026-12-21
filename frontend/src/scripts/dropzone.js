@@ -1,3 +1,5 @@
+import { plural } from './format.js';
+
 /**
  * Picks files from the "Choose files" buttons or from a drop anywhere on the
  * page, which shows a full-page overlay while files are dragged over it.
@@ -62,7 +64,9 @@ export class Dropzone {
     this.#input.disabled = full;
     for (const button of this.#choose) button.disabled = full;
     if (this.#limit) {
-      this.#limit.textContent = full ? `Demo accounts keep up to ${limit} files. Remove one to add another.` : '';
+      this.#limit.textContent = full
+        ? `Demo accounts keep up to ${plural(limit, { one: '{n} file', other: '{n} files' })}. Remove one to add another.`
+        : '';
       this.#limit.hidden = !full;
     }
   }

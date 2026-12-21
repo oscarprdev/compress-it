@@ -75,7 +75,7 @@ export class CompressClient {
     try {
       res = await fetch(`${this.#baseUrl}${path}`, { method, headers, body: file });
     } catch {
-      throw new Error('Can’t reach the server. Is it running?');
+      throw new Error('Can’t reach the server. Check your connection and try again.');
     }
 
     if (res.status === 401 && token) {
@@ -84,7 +84,7 @@ export class CompressClient {
     }
     if (!res.ok) {
       const body = await res.json().catch(() => null);
-      throw new Error(body?.error ?? `Server error (${res.status})`);
+      throw new Error(body?.error ?? `The server couldn’t finish that (error ${res.status}). Try again.`);
     }
     return res;
   }

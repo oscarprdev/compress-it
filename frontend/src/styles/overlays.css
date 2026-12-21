@@ -42,6 +42,12 @@
   flex: none;
 }
 
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .toast[data-kind='error'] svg {
   color: var(--destructive);
 }

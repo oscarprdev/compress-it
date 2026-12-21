@@ -6,6 +6,7 @@
 /** @typedef {import('./confirm-dialog.js').Confirmer} Confirmer */
 
 import { alwaysYes } from './confirm-dialog.js';
+import { plural } from './format.js';
 import { silent } from './toast.js';
 
 /**
@@ -72,8 +73,8 @@ export class App {
    * @param {number} [deps.limit] Most files the grid can hold. Infinity for no limit.
    * @param {(count: number, limit: number) => void} [deps.onUsage] Called whenever the number of files changes.
    * @param {(skipped: number, limit: number) => void} [deps.onRejected] Called when files didn't fit.
-   * @param {Notifier} [deps.notify] Tells the user how a save went.
-   * @param {Confirmer} [deps.confirm] Asks before anything is removed for good.
+   * @param {Notifier} [deps.notify] Tells the user how a save or a removal went.
+   * @param {Confirmer} [deps.confirm] Asks before every file is removed at once.
    */
   constructor({
     store,
@@ -206,20 +207,40 @@ export class App {
     this.#view.render(record);
   }
 
-  /** @param {string} id */
+  /**
+   * Removes one file right away and offers Undo, instead of asking first.
+   * @param {string} id
+   */
   async remove(id) {
     const record = await this.#store.get(id);
     if (!record) return;
-    const confirmed = await this.#confirm.ask({
-      title: `Remove “${record.name}”?`,
-      description: 'The file will be permanently removed from this browser.',
-      action: 'Remove',
-    });
-    if (!confirmed) return;
     this.#latest.delete(id);
     await this.#store.delete(id);
     this.#view.remove(id);
     await this.#countChanged();
+    this.#notify.notice(`Removed “${record.name}”`, {
+      action: { label: 'Undo', onClick: () => this.#restore(record) },
+    });
+  }
+
+  /**
+   * Puts a removed file back, if it still fits under the limit.
+   * @param {FileRecord} record
+   */
+  #restore(record) {
+    this.#adding = this.#adding
+      .catch(() => {})
+      .then(async () => {
+        if (await this.#store.get(record.id)) return;
+        if ((await this.#store.all()).length >= this.#limit) return this.#onRejected(1, this.#limit);
+        // An upload that was running when it was removed never finished.
+        if (record.bucket?.state === 'saving') record.bucket = undefined;
+        await this.#store.put(record);
+        this.#view.render(record);
+        if (record.status === 'working') this.#enqueue(record.id);
+        await this.#countChanged();
+      });
+    return this.#adding;
   }
 
   async clear() {
@@ -227,8 +248,11 @@ export class App {
     if (!count) return;
     const confirmed = await this.#confirm.ask({
       title: 'Remove all files?',
-      description: `${count === 1 ? 'The file' : `All ${count} files`} will be permanently removed from this browser.`,
-      action: 'Remove all',
+      description: plural(count, {
+        one: 'The file will be removed from this browser. You can’t undo this.',
+        other: 'All {n} files will be removed from this browser. You can’t undo this.',
+      }),
+      action: plural(count, { one: 'Remove file', other: 'Remove all files' }),
     });
     if (!confirmed) return;
     this.#latest.clear();
