@@ -20,6 +20,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   /* Destructive text: 5.6:1 on its own 10% tint, 6.4:1 on the page. */
   --destructive-text: oklch(0.5 0.2 27.325);
+  --success-text: oklch(0.48 0.12 150);
   --border: oklch(0.2 0.006 60 / 8%);
   --input: oklch(0.2 0.006 60 / 10%);
   /* Field edges need 3:1 against the page; --input alone is 1.2:1. */
@@ -66,6 +67,7 @@
     --accent-foreground: oklch(0.96 0.002 75);
     --destructive: oklch(0.704 0.191 22.216);
     --destructive-text: oklch(0.704 0.191 22.216);
+    --success-text: oklch(0.75 0.15 150);
     --border: oklch(1 0 0 / 8%);
     --input: oklch(1 0 0 / 12%);
     --input-border: oklch(1 0 0 / 40%);
