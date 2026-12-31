@@ -1,7 +1,7 @@
 /** Numbers follow the page language, so they read the same as the words around them. */
 const LOCALE = globalThis.document?.documentElement.lang || 'en';
 const plurals = new Intl.PluralRules(LOCALE);
-const integer = new Intl.NumberFormat(LOCALE);
+const integer = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 });
 const change = new Intl.NumberFormat(LOCALE, { style: 'percent', signDisplay: 'exceptZero' });
 
@@ -21,7 +21,8 @@ export function formatBytes(bytes) {
   const units = ['KB', 'MB', 'GB'];
   let value = bytes / 1024;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  // Compare what will be printed: 1023.9 KB rounds to "1,024 KB", which is 1 MB.
+  while (Math.round(value) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit++;
   }
@@ -42,6 +43,28 @@ export function savedPercent(original, output) {
  */
 export function formatChange(original, output) {
   return change.format(-savedPercent(original, output) / 100).replace('-', '−');
+}
+
+/**
+ * The chip over a card's preview, or null while there is no output to compare.
+ * The tone follows the rounded percentage, so a "0%" never reads as a saving.
+ * @param {{ status: string, size: number, output?: { size: number } }} file
+ * @returns {{ label: string, tone: 'smaller' | 'not-smaller' } | null}
+ */
+export function savingsChip({ status, size, output }) {
+  if (status !== 'ready' || !output) return null;
+  return {
+    label: formatChange(size, output.size),
+    tone: savedPercent(size, output.size) > 0 ? 'smaller' : 'not-smaller',
+  };
+}
+
+/**
+ * Why a file failed, '' when it didn't.
+ * @param {{ status: string, error?: string }} file
+ */
+export function errorText({ status, error }) {
+  return status === 'error' ? error ?? 'Couldn’t compress this file. Try again.' : '';
 }
 
 /** @param {string} name */

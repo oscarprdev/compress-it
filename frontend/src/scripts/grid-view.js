@@ -1,4 +1,4 @@
-import { extensionOf, formatBytes, formatChange, plural } from './format.js';
+import { errorText, extensionOf, formatBytes, formatChange, plural, savingsChip } from './format.js';
 
 /** @typedef {import('./file-store.js').FileRecord} FileRecord */
 
@@ -29,6 +29,7 @@ export class GridView {
   #separator;
   #menuName;
   #menuKey;
+  #menuError;
   #canStore;
   /** @type {Map<string, HTMLElement>} */
   #cards = new Map();
@@ -61,6 +62,7 @@ export class GridView {
     this.#separator = find('[data-menu-separator]');
     this.#menuName = find('[data-menu-name]');
     this.#menuKey = find('[data-menu-key]');
+    this.#menuError = find('[data-menu-error]');
     this.#canStore = canStore;
     this.#storeItem.hidden = !canStore;
     this.#separator.hidden = !canStore;
@@ -146,7 +148,9 @@ export class GridView {
 
     const $ = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (card.querySelector(sel));
 
+    // The card cuts long lines short, so each one carries its full text as a title.
     $('.name').textContent = record.name;
+    $('.name').title = record.name;
     $('.more').setAttribute('aria-label', `Actions for ${record.name}`);
 
     $('.ext').textContent = extensionOf(ready ? record.outputName ?? record.name : record.name);
@@ -161,8 +165,17 @@ export class GridView {
       sizes.textContent = working ? `${formatBytes(record.size)} · Compressing` : formatBytes(record.size);
       saving.textContent = '';
     }
+    $('.meta').title = [sizes.textContent, saving.textContent].filter(Boolean).join(' · ');
 
-    $('.error').textContent = record.status === 'error' ? record.error ?? 'Couldn’t compress this file. Try again.' : '';
+    const chip = $('.chip');
+    const savings = savingsChip(record);
+    chip.hidden = !savings;
+    chip.textContent = savings?.label ?? '';
+    chip.dataset.tone = savings?.tone ?? '';
+
+    const error = $('.error');
+    error.textContent = errorText(record);
+    error.title = error.textContent;
     this.#renderNote(record, $('.note'));
 
     const select = /** @type {HTMLSelectElement} */ ($('.format'));
@@ -289,8 +302,9 @@ export class GridView {
   }
 
   /**
-   * Fills the menu for the card it is open for: the full file name, which the
-   * card cuts short, where it sits in the bucket, and the state of Save to bucket.
+   * Fills the menu for the card it is open for: the full file name and error,
+   * which the card cuts short, where it sits in the bucket, and the state of
+   * Save to bucket.
    */
   #updateMenu() {
     const record = this.#records.get(this.#menuId);
@@ -299,6 +313,8 @@ export class GridView {
     this.#menuName.textContent = record.name;
     this.#menuKey.textContent = key ? `In the bucket as ${key}` : '';
     this.#menuKey.hidden = !key;
+    this.#menuError.textContent = errorText(record);
+    this.#menuError.hidden = !this.#menuError.textContent;
 
     const ready = record.status === 'ready' && !!record.output;
     const saving = record.bucket?.state === 'saving';

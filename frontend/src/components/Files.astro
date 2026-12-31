@@ -48,6 +48,7 @@ import Icon from './Icon.astro';
   <div class="menu-label" role="none">
     <p class="menu-name" id="menu-name" data-menu-name></p>
     <p class="caption" data-menu-key hidden></p>
+    <p class="caption" data-menu-error hidden></p>
   </div>
   <div class="menu-separator" role="none"></div>
   <button type="button" class="menu-item" role="menuitem" data-action="store">
@@ -72,6 +73,8 @@ import Icon from './Icon.astro';
       <div class="busy" role="status" aria-label="Compressing">
         <span class="spinner"><Icon icon={Loading03Icon} /></span>
       </div>
+      <!-- Hidden from screen readers: the size line below says the same percentage. -->
+      <span class="chip" aria-hidden="true" hidden></span>
       <button type="button" class="btn btn-secondary btn-icon-sm more" aria-haspopup="menu" aria-expanded="false">
         <Icon icon={MoreHorizontalIcon} />
       </button>
