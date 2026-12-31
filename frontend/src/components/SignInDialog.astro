@@ -1,0 +1,41 @@
+---
+import { Loading03Icon } from '@hugeicons/core-free-icons';
+import Icon from './Icon.astro';
+---
+
+<dialog class="dialog" data-signin-dialog aria-labelledby="signin-title" aria-describedby="signin-text">
+  <form novalidate>
+    <div>
+      <h2 class="dialog-title" id="signin-title">Admin sign in</h2>
+      <p class="dialog-text" id="signin-text">You don’t need an account to compress files.</p>
+    </div>
+    <div class="fields">
+      <label class="field">
+        <span class="field-label">Email</span>
+        <input
+          class="input"
+          name="email"
+          type="email"
+          autocomplete="email"
+          spellcheck="false"
+          placeholder="name@example.com"
+          required
+          autofocus
+        />
+      </label>
+      <label class="field">
+        <span class="field-label">Password</span>
+        <input class="input" name="password" type="password" autocomplete="current-password" required />
+      </label>
+      <p class="error-text" role="alert" data-error hidden></p>
+      <a class="link forgot" href="#" target="_blank" rel="noreferrer" data-forgot>Forgot password?</a>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-ghost" data-cancel>Cancel</button>
+      <button type="submit" class="btn" data-submit>
+        <span class="spinner" data-spinner hidden><Icon icon={Loading03Icon} /></span>
+        Sign in
+      </button>
+    </div>
+  </form>
+</dialog>

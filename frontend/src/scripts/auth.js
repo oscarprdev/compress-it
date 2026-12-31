@@ -13,15 +13,11 @@
  * @property {string[]} permissions What the role grants, '*' meaning everything.
  */
 
-export const MIN_PASSWORD_LENGTH = 8;
-
 const TOKEN_KEY = 'compress-it.token';
 
 const MESSAGES = /** @type {Record<string, string>} */ ({
   INVALID_EMAIL_OR_PASSWORD: 'That email or password isn’t right.',
   EMAIL_NOT_VERIFIED: 'Verify your email first. We sent you a link.',
-  USER_ALREADY_EXISTS: 'There is already an account with that email. Try signing in.',
-  PASSWORD_TOO_SHORT: `Use at least ${MIN_PASSWORD_LENGTH} characters for the password.`,
   BANNED_USER: 'This account has been suspended.',
 });
 
@@ -38,8 +34,9 @@ export function authMessage(status, code) {
 }
 
 /**
- * Signs users in against Auth Manager (the Better Auth server shared by all
- * the apps) and keeps the bearer token it hands back in localStorage.
+ * Signs the admin in against Auth Manager (the Better Auth server shared by all
+ * the apps) and keeps the bearer token it hands back in localStorage. There is
+ * no sign-up here.
  */
 export class AuthClient {
   #config;
@@ -105,43 +102,6 @@ export class AuthClient {
     const token = res.headers.get('set-auth-token');
     if (!token) throw new Error('Auth Manager didn’t send a session. Try again.');
     this.#storage.setItem(TOKEN_KEY, token);
-  }
-
-  /**
-   * Creates the account. Resolves true when the user is signed in already,
-   * false when they must verify their email first.
-   * @param {string} name
-   * @param {string} email
-   * @param {string} password
-   */
-  async signUp(name, email, password) {
-    const res = await this.#call('POST', '/sign-up/email', {
-      name,
-      email,
-      password,
-      callbackURL: window.location.origin,
-    });
-    if (!res.ok) throw await this.#failure(res);
-    const token = res.headers.get('set-auth-token');
-    if (!token) return false;
-    this.#storage.setItem(TOKEN_KEY, token);
-    return true;
-  }
-
-  /**
-   * Signs in as the shared demo user. The backend holds its password and
-   * hands back a token.
-   */
-  async demoSignIn() {
-    let res;
-    try {
-      res = await fetch('/api/demo-login', { method: 'POST' });
-    } catch {
-      throw new Error('Can’t reach the server. Check your connection and try again.');
-    }
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.token) throw new Error(body.error ?? 'Couldn’t open the demo. Try again in a moment.');
-    this.#storage.setItem(TOKEN_KEY, body.token);
   }
 
   async signOut() {

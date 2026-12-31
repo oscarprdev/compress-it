@@ -2,10 +2,13 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -13,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/oscarprdev/compress-it/backend/internal/auth"
 	"github.com/oscarprdev/compress-it/backend/internal/compress"
@@ -20,26 +24,33 @@ import (
 )
 
 // Handler serves the compression API and, optionally, the built frontend.
+// Anyone may compress, within the limits. The admin of the app is not limited
+// and is the only one who may save to the bucket.
 type Handler struct {
 	service   *compress.Service
 	maxBytes  int64
 	staticDir string
 	log       *slog.Logger
-	auth      auth.Verifier // who may compress
-	demo      auth.Demo     // the shared demo account, if any
+	auth      auth.Verifier // tells who the admin is
 	store     storage.Store // where saved files go, if anywhere
 	mux       *http.ServeMux
+
+	limits   Limits
+	requests *rateLimiter // anonymous compressions per client
+	signIns  *rateLimiter // failed token checks per client
+	queue    slots        // anonymous uploads being received or waiting
+	jobs     slots        // anonymous compressions running
 }
 
-// New builds the HTTP handler. staticDir may be empty to skip serving the
-// frontend. A nil verifier lets everyone compress.
+// New builds the HTTP handler with the default limits. staticDir may be empty
+// to skip serving the frontend. A nil verifier means there is no sign-in.
 func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.Logger, verifier auth.Verifier) *Handler {
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, demo: auth.NoDemo{}, store: storage.None{}, mux: http.NewServeMux()}
+	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, store: storage.None{}, mux: http.NewServeMux()}
+	h.WithLimits(DefaultLimits())
 	h.mux.HandleFunc("/api/health", h.health)
-	h.mux.HandleFunc("/api/demo-login", h.demoLogin)
 	h.mux.HandleFunc("/api/compress", h.compress)
 	h.mux.HandleFunc("/api/store", h.save)
 	if staticDir != "" {
@@ -49,68 +60,114 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Bounds how long a request body may trickle in.
+	h.readDeadline(w, r, h.limits.TransferTimeout)
 	h.mux.ServeHTTP(w, r)
 }
 
-// WithDemo offers a shared demo account: POST /api/demo-login signs in with it.
-func (h *Handler) WithDemo(d auth.Demo) *Handler {
-	h.demo = d
+// WithLimits replaces the limits on anonymous callers.
+func (h *Handler) WithLimits(l Limits) *Handler {
+	if l.MaxBytes <= 0 || l.MaxBytes > h.maxBytes {
+		l.MaxBytes = h.maxBytes
+	}
+	h.limits = l
+	h.requests = newRateLimiter(l.PerMinute)
+	h.signIns = newRateLimiter(l.PerMinute)
+	h.jobs = newSlots(l.Jobs)
+	h.queue = newSlots(l.Jobs * queueFactor)
 	return h
 }
 
-// WithStore lets users with the bucket:store permission save files with
-// PUT /api/store. Without it the endpoint answers 404.
+// WithStore lets the admin save files with PUT /api/store. Without it the
+// endpoint answers 404.
 func (h *Handler) WithStore(s storage.Store) *Handler {
 	h.store = s
 	return h
 }
 
-// demoLogin hands the page a token for the demo user, so its password stays here.
-func (h *Handler) demoLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeError(w, http.StatusMethodNotAllowed, "use POST")
+// readDeadline gives the request body timeout to arrive, or forever when 0.
+// Requests without a body are left alone: the server is already reading their
+// connection to notice when the client leaves.
+func (h *Handler) readDeadline(w http.ResponseWriter, r *http.Request, timeout time.Duration) {
+	if r.Body == nil || r.Body == http.NoBody {
 		return
 	}
-	if !h.demo.Available() {
-		writeError(w, http.StatusNotFound, "no demo account")
-		return
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
 	}
-	token, err := h.demo.SignIn(r.Context(), r.Header.Get("Origin"))
-	if err != nil {
-		h.log.Error("demo sign-in", "err", err)
-		writeError(w, http.StatusBadGateway, "could not open the demo, try again in a moment")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+	// Only test recorders don't support deadlines.
+	_ = http.NewResponseController(w).SetReadDeadline(deadline)
 }
 
-// health is public. auth is null when no sign-in is needed, otherwise where
-// the page signs users in.
+// health is public. auth is null when there is no sign-in, otherwise where the
+// page signs the admin in.
 func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config(), "demo": h.demo.Available(), "store": h.store.Available()})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config(), "store": h.store.Available(), "anonMaxBytes": h.limits.MaxBytes})
+}
+
+// identify checks the bearer token, if one was sent. A nil session is an
+// anonymous caller. Checking an unknown token costs a call to Auth Manager, so
+// a client that keeps sending bad ones is cut off before making more.
+func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string) (*auth.Session, int, string) {
+	if auth.BearerToken(r) == "" || h.auth.Config() == nil {
+		return nil, 0, ""
+	}
+	if ok, wait := h.signIns.take(client); !ok {
+		retryAfter(w, wait)
+		return nil, http.StatusTooManyRequests, "too many failed sign-ins, wait a minute and try again"
+	}
+	session, status, msg := auth.Authenticate(h.auth, r)
+	if status == 0 {
+		h.signIns.refund(client)
+	}
+	return session, status, msg
+}
+
+// refuse answers an upload that won't be used. The body is read and thrown away
+// first: a browser that is still sending often reports a dropped connection
+// instead of the answer.
+func (h *Handler) refuse(w http.ResponseWriter, r *http.Request, status int, msg string) {
+	_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, h.limits.MaxBytes))
+	writeError(w, status, msg)
+}
+
+func (h *Handler) tooLarge(max int64) string {
+	return fmt.Sprintf("file is too large, the limit is %d MB", max>>20)
+}
+
+func retryAfter(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
+}
+
+func (h *Handler) busy(w http.ResponseWriter, r *http.Request) {
+	retryAfter(w, 10*time.Second)
+	h.refuse(w, r, http.StatusServiceUnavailable, "the server is busy, try again in a moment")
 }
 
 // save keeps a copy of an already compressed file in the bucket.
 //
 //	PUT /api/store?name=photo.webp
 //
-// The body is the raw file. Only users whose role has the bucket:store
-// permission may call it, so the demo account can't. It answers {"key": ...}
-// with where the file went, 409 when that name is taken and never overwrites.
+// The body is the raw file. Only the admin may call it. It answers
+// {"key": ...} with where the file went, 409 when that name is taken and never
+// overwrites.
 func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
 		w.Header().Set("Allow", http.MethodPut)
 		writeError(w, http.StatusMethodNotAllowed, "use PUT")
 		return
 	}
-	session, status, msg := auth.Authenticate(h.auth, r)
-	if status != 0 {
-		writeError(w, status, msg)
+	session, status, msg := h.identify(w, r, clientKey(r, h.limits.ClientIPHeader))
+	switch {
+	case status != 0:
+		h.refuse(w, r, status, msg)
 		return
-	}
-	if !session.Can(auth.PermStore) {
-		writeError(w, http.StatusForbidden, "your account can't save files to the bucket")
+	case session == nil:
+		h.refuse(w, r, http.StatusUnauthorized, "sign in as admin to save files to the bucket")
+		return
+	case !session.IsAdmin():
+		h.refuse(w, r, http.StatusForbidden, "only the admin can save files to the bucket")
 		return
 	}
 	if !h.store.Available() {
@@ -121,6 +178,7 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusLengthRequired, "send the file with its length")
 		return
 	}
+	h.readDeadline(w, r, 0)
 
 	name := r.URL.Query().Get("name")
 	body := http.MaxBytesReader(w, r.Body, h.maxBytes)
@@ -130,7 +188,7 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		var tooLarge *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooLarge):
-			writeError(w, http.StatusRequestEntityTooLarge, "file is too large")
+			writeError(w, http.StatusRequestEntityTooLarge, h.tooLarge(h.maxBytes))
 		case errors.Is(err, storage.ErrInvalidName):
 			writeError(w, http.StatusBadRequest, "that file name can't be used")
 		case errors.Is(err, storage.ErrExists):
@@ -153,15 +211,47 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 //	X-Format    chosen format id
 //	X-Formats   comma separated ids the file can be converted to
 //	X-Filename  URL-encoded download name
+//
+// Signing in is optional. The admin skips the limits, everyone else gets 413,
+// 429 or 503 when they cross one. Both temp files are removed before the
+// request ends.
 func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		writeError(w, http.StatusMethodNotAllowed, "use POST")
 		return
 	}
-	if _, status, msg := auth.Authenticate(h.auth, r); status != 0 {
-		writeError(w, status, msg)
+	client := clientKey(r, h.limits.ClientIPHeader)
+	session, status, msg := h.identify(w, r, client)
+	if status != 0 {
+		h.refuse(w, r, status, msg)
 		return
+	}
+
+	admin := session.IsAdmin()
+	maxBytes, maxPixels := h.maxBytes, int64(0)
+	dequeue := func() {}
+	if !admin {
+		maxBytes, maxPixels = h.limits.MaxBytes, h.limits.MaxPixels
+		if ok, wait := h.requests.take(client); !ok {
+			retryAfter(w, wait)
+			h.refuse(w, r, http.StatusTooManyRequests, "too many files at once, wait a minute and try again")
+			return
+		}
+		if r.ContentLength > maxBytes {
+			h.refuse(w, r, http.StatusRequestEntityTooLarge, h.tooLarge(maxBytes))
+			return
+		}
+		var ok bool
+		if dequeue, ok = h.queue.acquire(r.Context(), h.limits.JobWait); !ok {
+			h.busy(w, r)
+			return
+		}
+		defer dequeue()
+		// Restart the clock: waiting for a place isn't the client's fault.
+		h.readDeadline(w, r, h.limits.TransferTimeout)
+	} else {
+		h.readDeadline(w, r, 0)
 	}
 
 	name := filepath.Base(strings.TrimSpace(r.URL.Query().Get("name")))
@@ -170,30 +260,60 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 	}
 	formatID := strings.ToLower(r.URL.Query().Get("format"))
 
-	src, err := h.saveUpload(w, r, name)
+	src, err := h.saveUpload(w, r, name, maxBytes)
 	if err != nil {
 		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "file is too large")
-			return
+		switch {
+		case errors.As(err, &tooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, h.tooLarge(maxBytes))
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			writeError(w, http.StatusRequestTimeout, "the upload took too long")
+		default:
+			h.log.Error("save upload", "err", err)
+			writeError(w, http.StatusBadRequest, "could not read the file")
 		}
-		h.log.Error("save upload", "err", err)
-		writeError(w, http.StatusBadRequest, "could not read the file")
 		return
 	}
 	defer os.Remove(src.Path)
+	src.MaxPixels = maxPixels
 
-	res, err := h.service.Compress(r.Context(), src, formatID)
-	if err != nil {
-		if errors.Is(err, compress.ErrUnsupportedFormat) {
-			writeError(w, http.StatusBadRequest, err.Error())
+	ctx := r.Context()
+	release := func() {}
+	if !admin {
+		var ok bool
+		if release, ok = h.jobs.acquire(ctx, h.limits.JobWait); !ok {
+			h.busy(w, r)
 			return
 		}
-		h.log.Error("compress", "name", name, "format", formatID, "err", err)
-		writeError(w, http.StatusUnprocessableEntity, "could not compress this file: "+err.Error())
+		defer release()
+		if h.limits.JobTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, h.limits.JobTimeout)
+			defer cancel()
+		}
+	}
+
+	res, err := h.service.Compress(ctx, src, formatID)
+	if err != nil {
+		switch {
+		case errors.Is(err, compress.ErrUnsupportedFormat):
+			writeError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, compress.ErrTooManyPixels):
+			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("image is too large, the limit is %d megapixels", maxPixels/1_000_000))
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			h.log.Warn("compression timed out", "name", name, "format", formatID)
+			writeError(w, http.StatusUnprocessableEntity, "compressing this file took too long")
+		default:
+			h.log.Error("compress", "name", name, "format", formatID, "err", err)
+			writeError(w, http.StatusUnprocessableEntity, "could not compress this file: "+err.Error())
+		}
 		return
 	}
 	defer res.Cleanup()
+	// The upload is done with, and so are the slots: sending can be slow.
+	_ = os.Remove(src.Path)
+	release()
+	dequeue()
 
 	out, err := os.Open(res.Path)
 	if err != nil {
@@ -207,6 +327,10 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, f.ID)
 	}
 
+	if !admin && h.limits.TransferTimeout > 0 {
+		// A client that stops reading must not keep the result on disk.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(h.limits.TransferTimeout))
+	}
 	hdr := w.Header()
 	hdr.Set("Content-Type", res.Format.MIME)
 	hdr.Set("Content-Length", strconv.FormatInt(res.Size, 10))
@@ -220,8 +344,8 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveUpload streams the body to a temp file and detects its content type.
-func (h *Handler) saveUpload(w http.ResponseWriter, r *http.Request, name string) (compress.Source, error) {
-	body := http.MaxBytesReader(w, r.Body, h.maxBytes)
+func (h *Handler) saveUpload(w http.ResponseWriter, r *http.Request, name string, maxBytes int64) (compress.Source, error) {
+	body := http.MaxBytesReader(w, r.Body, maxBytes)
 	defer body.Close()
 
 	tmp, err := os.CreateTemp("", "compress-in-*")

@@ -1,4 +1,4 @@
-import { extensionOf, formatBytes, formatChange, formatNumber, plural } from './format.js';
+import { extensionOf, formatBytes, formatChange, plural } from './format.js';
 
 /** @typedef {import('./file-store.js').FileRecord} FileRecord */
 
@@ -196,18 +196,13 @@ export class GridView {
   /**
    * The line under the page title: how many files, and how much they saved.
    * @param {FileRecord[]} records
-   * @param {number} [limit] Most files the grid can hold, Infinity for no limit.
    */
-  summarize(records, limit = Infinity) {
+  summarize(records) {
     const saved = records.reduce((sum, r) => {
       if (r.status !== 'ready' || !r.output) return sum;
       return sum + Math.max(0, r.size - r.output.size);
     }, 0);
-    const parts = [
-      Number.isFinite(limit)
-        ? `${formatNumber(records.length)} of ${plural(limit, { one: '{n} file', other: '{n} files' })}`
-        : plural(records.length, { one: '{n} file', other: '{n} files' }),
-    ];
+    const parts = [plural(records.length, { one: '{n} file', other: '{n} files' })];
     if (saved > 0) parts.push(`${formatBytes(saved)} saved`);
     this.#summary.textContent = parts.join(' · ');
   }

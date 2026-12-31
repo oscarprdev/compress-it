@@ -65,6 +65,11 @@ func (c *ImageCompressor) Compress(ctx context.Context, src Source, format Forma
 	}
 	defer f.Close()
 
+	// Refuse huge images from their headers, before any pixel is allocated.
+	if err := checkPixels(f, src, format); err != nil {
+		return err
+	}
+
 	// Keep GIF animations when staying in GIF.
 	if format.ID == formatGIF.ID && src.MIME == "image/gif" {
 		anim, err := gif.DecodeAll(f)

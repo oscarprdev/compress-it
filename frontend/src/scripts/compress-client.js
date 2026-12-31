@@ -7,13 +7,16 @@
  */
 
 /**
- * How requests prove who is calling. Without it the server must be open.
+ * How requests prove that the admin is calling. Without it they are anonymous.
  * @typedef {Object} Session
  * @property {() => string} token The bearer token, '' when signed out.
  * @property {() => void} expired Called when the server rejects the token.
  */
 
-/** Talks to the Go server. Compressing keeps nothing there. Saving to the bucket is the one thing that does. */
+/**
+ * Talks to the Go server. A file sent to be compressed is deleted there
+ * afterwards. Saving to the bucket is the one thing that keeps a copy.
+ */
 export class CompressClient {
   #baseUrl;
   #session;
@@ -47,8 +50,8 @@ export class CompressClient {
   }
 
   /**
-   * Saves a compressed file in the bucket. The server only allows it for users
-   * whose role has the bucket:store permission, and never overwrites a file.
+   * Saves a compressed file in the bucket. The server only allows the admin,
+   * and never overwrites a file.
    * @param {Blob} file
    * @param {string} name
    * @returns {Promise<string>} The key the file got in the bucket.

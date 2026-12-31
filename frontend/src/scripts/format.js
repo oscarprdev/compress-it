@@ -15,11 +15,6 @@ export function plural(n, forms) {
   return form.replace('{n}', integer.format(n));
 }
 
-/** @param {number} n */
-export function formatNumber(n) {
-  return integer.format(n);
-}
-
 /** @param {number} bytes */
 export function formatBytes(bytes) {
   if (bytes < 1024) return `${integer.format(bytes)} B`;
