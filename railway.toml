@@ -1,4 +1,6 @@
 # Railway config as code: https://docs.railway.com/reference/config-as-code
+# Set CLIENT_IP_HEADER=X-Real-IP in the service variables, or visitors share
+# rate limits. See "Deploy to Railway" in the README.
 
 [build]
 builder = "DOCKERFILE"

@@ -1,4 +1,4 @@
-/* Things that float: toasts, the item menu, the confirm dialog and the demo panel. */
+/* Things that float: toasts, the item menu and the dialogs. */
 
 /* Toasts, bottom center like sonner. */
 
@@ -161,7 +161,7 @@
   background: var(--border);
 }
 
-/* Confirm dialog, a native <dialog>. */
+/* Confirm and sign-in dialogs, native <dialog>s. */
 
 .dialog {
   width: min(28rem, calc(100% - 2rem));
@@ -250,43 +250,4 @@
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
-}
-
-/* Floating panel, bottom right. */
-
-.panel {
-  position: fixed;
-  inset-inline-end: max(1rem, env(safe-area-inset-right));
-  bottom: max(1rem, env(safe-area-inset-bottom));
-  z-index: 30;
-  width: min(22rem, calc(100% - 2rem));
-  padding: 0.5rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-3xl);
-  background: var(--popover);
-  color: var(--popover-foreground);
-  box-shadow: var(--ring-soft), var(--shadow-xl);
-}
-
-/* Concentric with the panel: its radius minus the panel's padding. */
-.panel-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0.75rem;
-  border-radius: calc(var(--radius-3xl) - 0.5rem);
-}
-
-.panel-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.panel-title {
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-.panel-error {
-  padding: 0 0.75rem 0.625rem;
 }

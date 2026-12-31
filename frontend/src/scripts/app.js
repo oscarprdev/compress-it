@@ -6,7 +6,7 @@
 /** @typedef {import('./confirm-dialog.js').Confirmer} Confirmer */
 
 import { alwaysYes } from './confirm-dialog.js';
-import { plural } from './format.js';
+import { formatBytes, plural } from './format.js';
 import { silent } from './toast.js';
 
 /**
@@ -56,13 +56,9 @@ export class App {
   #queue;
   /** Latest request per file, so a slow old response never wins. */
   #latest = new Map();
-  #limit;
-  #onUsage;
-  #onRejected;
+  #maxBytes;
   #notify;
   #confirm;
-  /** Adds run one after another, so two quick drops can't go over the limit. */
-  #adding = Promise.resolve();
 
   /**
    * @param {Object} deps
@@ -70,30 +66,16 @@ export class App {
    * @param {CompressClient} deps.client
    * @param {GridView} deps.view
    * @param {number} [deps.concurrency]
-   * @param {number} [deps.limit] Most files the grid can hold. Infinity for no limit.
-   * @param {(count: number, limit: number) => void} [deps.onUsage] Called whenever the number of files changes.
-   * @param {(skipped: number, limit: number) => void} [deps.onRejected] Called when files didn't fit.
+   * @param {number} [deps.maxBytes] Largest file the server takes from this user.
    * @param {Notifier} [deps.notify] Tells the user how a save or a removal went.
    * @param {Confirmer} [deps.confirm] Asks before every file is removed at once.
    */
-  constructor({
-    store,
-    client,
-    view,
-    concurrency = 2,
-    limit = Infinity,
-    onUsage = () => {},
-    onRejected = () => {},
-    notify = silent,
-    confirm = alwaysYes,
-  }) {
+  constructor({ store, client, view, concurrency = 2, maxBytes = Infinity, notify = silent, confirm = alwaysYes }) {
     this.#store = store;
     this.#client = client;
     this.#view = view;
     this.#queue = new TaskQueue(concurrency);
-    this.#limit = limit;
-    this.#onUsage = onUsage;
-    this.#onRejected = onRejected;
+    this.#maxBytes = maxBytes;
     this.#notify = notify;
     this.#confirm = confirm;
 
@@ -119,24 +101,12 @@ export class App {
       // Finish files that were still compressing when the page closed.
       if (record.status === 'working') this.#enqueue(record.id);
     }
-    this.#view.summarize(records, this.#limit);
-    this.#onUsage(records.length, this.#limit);
-  }
-
-  /**
-   * Adds as many files as fit under the limit and reports the rest.
-   * @param {File[]} files
-   */
-  add(files) {
-    this.#adding = this.#adding.catch(() => {}).then(() => this.#addAll(files));
-    return this.#adding;
+    this.#view.summarize(records);
   }
 
   /** @param {File[]} files */
-  async #addAll(files) {
-    const room = Math.max(0, this.#limit - (await this.#store.all()).length);
-    const accepted = files.slice(0, room);
-    for (const file of accepted) {
+  async add(files) {
+    for (const file of files) {
       /** @type {FileRecord} */
       const record = {
         id: crypto.randomUUID(),
@@ -151,9 +121,7 @@ export class App {
       this.#view.render(record);
       this.#enqueue(record.id);
     }
-    await this.#countChanged();
-    // After the count, so the message isn't wiped by it.
-    if (accepted.length < files.length) this.#onRejected(files.length - accepted.length, this.#limit);
+    await this.#summarize();
   }
 
   /** @param {string} id */
@@ -217,30 +185,24 @@ export class App {
     this.#latest.delete(id);
     await this.#store.delete(id);
     this.#view.remove(id);
-    await this.#countChanged();
+    await this.#summarize();
     this.#notify.notice(`Removed “${record.name}”`, {
       action: { label: 'Undo', onClick: () => this.#restore(record) },
     });
   }
 
   /**
-   * Puts a removed file back, if it still fits under the limit.
+   * Puts a removed file back.
    * @param {FileRecord} record
    */
-  #restore(record) {
-    this.#adding = this.#adding
-      .catch(() => {})
-      .then(async () => {
-        if (await this.#store.get(record.id)) return;
-        if ((await this.#store.all()).length >= this.#limit) return this.#onRejected(1, this.#limit);
-        // An upload that was running when it was removed never finished.
-        if (record.bucket?.state === 'saving') record.bucket = undefined;
-        await this.#store.put(record);
-        this.#view.render(record);
-        if (record.status === 'working') this.#enqueue(record.id);
-        await this.#countChanged();
-      });
-    return this.#adding;
+  async #restore(record) {
+    if (await this.#store.get(record.id)) return;
+    // An upload that was running when it was removed never finished.
+    if (record.bucket?.state === 'saving') record.bucket = undefined;
+    await this.#store.put(record);
+    this.#view.render(record);
+    if (record.status === 'working') this.#enqueue(record.id);
+    await this.#summarize();
   }
 
   async clear() {
@@ -258,7 +220,7 @@ export class App {
     this.#latest.clear();
     await this.#store.clear();
     this.#view.clear();
-    this.#onUsage(0, this.#limit);
+    await this.#summarize();
   }
 
   /**
@@ -295,6 +257,10 @@ export class App {
     /** @type {Partial<FileRecord>} */
     let changes;
     try {
+      // The server would refuse it, after receiving the whole file.
+      if (source.size > this.#maxBytes) {
+        throw new Error(`This file is over the ${formatBytes(this.#maxBytes)} limit.`);
+      }
       const result = await this.#client.compress(source.original, source.name, source.format);
       if (!isCurrent()) return;
       changes = {
@@ -306,7 +272,7 @@ export class App {
       };
     } catch (err) {
       if (!isCurrent()) return;
-      changes = { status: 'error', error: err instanceof Error ? err.message : String(err) };
+      changes = { status: 'error', error: sentence(err instanceof Error ? err.message : String(err)) };
     }
 
     // Read it again: a save may have updated the bucket state while this compressed.
@@ -318,15 +284,8 @@ export class App {
     await this.#summarize();
   }
 
-  /** Refreshes the totals and returns how many files there are. */
+  /** Refreshes the totals. */
   async #summarize() {
-    const records = await this.#store.all();
-    this.#view.summarize(records, this.#limit);
-    return records.length;
-  }
-
-  /** Like #summarize, for when files were added or removed. */
-  async #countChanged() {
-    this.#onUsage(await this.#summarize(), this.#limit);
+    this.#view.summarize(await this.#store.all());
   }
 }

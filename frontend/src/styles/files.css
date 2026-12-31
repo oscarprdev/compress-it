@@ -171,6 +171,14 @@
   line-height: 1.5;
 }
 
+.empty-note {
+  max-width: 24rem;
+}
+
+.empty-limit {
+  display: block;
+}
+
 /* Grid of cards */
 
 .grid {

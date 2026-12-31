@@ -1,5 +1,3 @@
-import { plural } from './format.js';
-
 /**
  * Picks files from the "Choose files" buttons or from a drop anywhere on the
  * page, which shows a full-page overlay while files are dragged over it.
@@ -7,8 +5,6 @@ import { plural } from './format.js';
 export class Dropzone {
   #input;
   #overlay;
-  #choose;
-  #limit;
   #onFiles;
   #depth = 0;
 
@@ -19,11 +15,11 @@ export class Dropzone {
   constructor(root, onFiles) {
     this.#input = /** @type {HTMLInputElement} */ (root.querySelector('[data-file-input]'));
     this.#overlay = /** @type {HTMLElement} */ (root.querySelector('[data-overlay]'));
-    this.#choose = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[data-choose]')]);
-    this.#limit = /** @type {HTMLElement | null} */ (document.querySelector('[data-limit]'));
     this.#onFiles = onFiles;
 
-    for (const button of this.#choose) button.addEventListener('click', () => this.#input.click());
+    for (const button of document.querySelectorAll('[data-choose]')) {
+      button.addEventListener('click', () => this.#input.click());
+    }
 
     this.#input.addEventListener('change', () => {
       this.#emit(this.#input.files);
@@ -50,25 +46,6 @@ export class Dropzone {
       this.#overlay.hidden = true;
       this.#emit(e.dataTransfer?.files);
     });
-  }
-
-  /**
-   * Turns the "Choose files" buttons off once a limited grid is full and says
-   * why next to them. A drop is still passed on, so the app can say why the
-   * files didn't fit.
-   * @param {number} count
-   * @param {number} limit Infinity for no limit.
-   */
-  setUsage(count, limit) {
-    const full = Number.isFinite(limit) && count >= limit;
-    this.#input.disabled = full;
-    for (const button of this.#choose) button.disabled = full;
-    if (this.#limit) {
-      this.#limit.textContent = full
-        ? `Demo accounts keep up to ${plural(limit, { one: '{n} file', other: '{n} files' })}. Remove one to add another.`
-        : '';
-      this.#limit.hidden = !full;
-    }
   }
 
   /** @param {DragEvent} e */

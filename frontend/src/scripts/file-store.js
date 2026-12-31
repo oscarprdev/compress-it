@@ -16,7 +16,9 @@
  *   The copy kept in the bucket: which format it was saved in and where.
  */
 
-/** The one database from before each user had their own. Also used when the server needs no sign-in. */
+import { moveFiles } from './merge.js';
+
+/** One database for this browser, whoever is signed in. */
 const DB_NAME = 'compress-it';
 const DB_VERSION = 1;
 const STORE = 'files';
@@ -30,9 +32,8 @@ function request(req) {
 }
 
 /**
- * Keeps every file in the browser with IndexedDB, nothing leaves the device.
- * Each signed-in user gets a database of their own, so two accounts sharing a
- * browser never see each other's files.
+ * Keeps every file in the browser with IndexedDB. Signing in or out changes
+ * nothing here.
  */
 export class FileStore {
   #name;
@@ -44,30 +45,17 @@ export class FileStore {
     this.#name = name;
   }
 
-  /** @param {string} userId The user's id in Auth Manager. */
-  static forUser(userId) {
-    return new FileStore(`${DB_NAME}:${userId}`);
-  }
-
-  /**
-   * Takes in the files saved before each user had their own database, then
-   * removes that database. Only runs while this user has no files yet, and
-   * the caller decides who it's for: the demo user must not get them.
-   */
-  async adoptLegacy() {
-    if (this.#name === DB_NAME || !indexedDB.databases) return;
-    const found = (await indexedDB.databases()).some((db) => db.name === DB_NAME);
-    if (!found || (await this.all()).length > 0) return;
-
-    const legacy = new FileStore(DB_NAME);
-    for (const record of await legacy.all()) await this.put(record);
-    await legacy.#destroy();
-  }
-
-  async #destroy() {
+  /** Removes the whole database. */
+  async destroy() {
     (await this.#open()).close();
     this.#db = undefined;
-    await request(indexedDB.deleteDatabase(this.#name));
+    await new Promise((resolve, reject) => {
+      const req = indexedDB.deleteDatabase(this.#name);
+      req.onsuccess = () => resolve(undefined);
+      req.onerror = () => reject(req.error);
+      // Another tab has it open: it goes when that tab closes.
+      req.onblocked = () => resolve(undefined);
+    });
   }
 
   #open() {
@@ -105,6 +93,20 @@ export class FileStore {
     return record;
   }
 
+  /**
+   * Writes all the records or none, and resolves once they are on disk.
+   * @param {FileRecord[]} records
+   */
+  async putAll(records) {
+    const transaction = (await this.#open()).transaction(STORE, 'readwrite');
+    const done = new Promise((resolve, reject) => {
+      transaction.oncomplete = () => resolve(undefined);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    for (const record of records) transaction.objectStore(STORE).put(record);
+    await done;
+  }
+
   /** @param {string} id */
   async delete(id) {
     await request((await this.#store('readwrite')).delete(id));
@@ -113,4 +115,17 @@ export class FileStore {
   async clear() {
     await request((await this.#store('readwrite')).clear());
   }
+}
+
+/**
+ * Brings back the files of the time when each account had a database of its
+ * own, named after the user. Run it when that user signs in.
+ * @param {string} userId The user's id in Auth Manager.
+ * @param {FileStore} target
+ */
+export async function mergeUserFiles(userId, target) {
+  const name = `${DB_NAME}:${userId}`;
+  // Opening a database creates it, so look first where the browser can tell.
+  if (indexedDB.databases && !(await indexedDB.databases()).some((db) => db.name === name)) return;
+  await moveFiles(new FileStore(name), target);
 }

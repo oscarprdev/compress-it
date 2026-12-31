@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/oscarprdev/compress-it/backend/internal/auth"
@@ -14,83 +15,141 @@ import (
 	"github.com/oscarprdev/compress-it/backend/internal/storage"
 )
 
-func newTestServer(t *testing.T, v auth.Verifier) *httptest.Server {
+var testFormat = compress.Format{ID: "out", Ext: ".out", MIME: "application/octet-stream"}
+
+// fakeCompressor takes any file and writes "done", after running run if set.
+type fakeCompressor struct {
+	run func(context.Context, compress.Source) error
+}
+
+func (fakeCompressor) Supports(compress.Source) bool { return true }
+func (fakeCompressor) Formats(compress.Source) []compress.Format {
+	return []compress.Format{testFormat}
+}
+func (c fakeCompressor) Compress(ctx context.Context, src compress.Source, _ compress.Format, dst io.Writer) error {
+	if c.run != nil {
+		if err := c.run(ctx, src); err != nil {
+			return err
+		}
+	}
+	_, err := io.WriteString(dst, "done")
+	return err
+}
+
+// fakeManager is an Auth Manager that knows an admin and a member who was
+// granted bucket:store. Every other token is rejected. It counts the calls.
+func fakeManager(t *testing.T) (*auth.Manager, *atomic.Int32) {
 	t.Helper()
+	calls := new(atomic.Int32)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Header.Get("Authorization") {
+		case "Bearer admin":
+			io.WriteString(w, `{"user":{"id":"u1","email":"me@example.com","name":"Me"},"app":{"role":"admin","permissions":["*"]}}`)
+		case "Bearer member":
+			io.WriteString(w, `{"user":{"id":"u2","email":"ada@example.com","name":"Ada"},"app":{"role":"member","permissions":["bucket:store"]}}`)
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return auth.NewManager(srv.URL, "compress-it", srv.Client()), calls
+}
+
+const testMaxBytes = 1 << 20
+
+// newHandler has every limit off unless limits says otherwise.
+func newHandler(v auth.Verifier, limits Limits, run func(context.Context, compress.Source) error) *Handler {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewServer(New(compress.NewService(), 1<<20, "", log, v))
+	service := compress.NewService(fakeCompressor{run: run})
+	return New(service, testMaxBytes, "", log, v).WithLimits(limits)
+}
+
+func start(t *testing.T, h http.Handler) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return srv
 }
 
-func TestCompressNeedsSignIn(t *testing.T) {
-	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") == "Bearer live" {
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"user":{"id":"u1","email":"ada@example.com","name":"Ada"},"app":null}`))
-			return
-		}
-		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	defer manager.Close()
-	srv := newTestServer(t, auth.NewManager(manager.URL, "compress-it", manager.Client()))
+// reply is a finished response.
+type reply struct {
+	status int
+	header http.Header
+	body   string
+}
 
-	post := func(token string) *http.Response {
-		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/compress?name=a.txt", strings.NewReader("hello"))
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { res.Body.Close() })
-		return res
+func send(t *testing.T, method, url, token string, body io.Reader, headers ...string) reply {
+	t.Helper()
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	if res := post(""); res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("no token: %d, want 401", res.StatusCode)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	if res := post("expired"); res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expired token: %d, want 401", res.StatusCode)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
-	// A live token gets past the sign-in check; the empty service then has
-	// nothing to compress with, which is not an authorization error.
-	if res := post("live"); res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusBadGateway {
-		t.Fatalf("live token: %d, want it accepted", res.StatusCode)
-	}
-
-	res, err := http.Get(srv.URL + "/api/health")
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"appId":"compress-it"`) {
-		t.Fatalf("health = %d %s, want the sign-in settings", res.StatusCode, body)
+	data, _ := io.ReadAll(res.Body)
+	return reply{res.StatusCode, res.Header, string(data)}
+}
+
+func post(t *testing.T, srv *httptest.Server, token, body string, headers ...string) reply {
+	t.Helper()
+	return send(t, http.MethodPost, srv.URL+"/api/compress?name=a.txt", token, strings.NewReader(body), headers...)
+}
+
+func TestCompressIsPublic(t *testing.T) {
+	m, _ := fakeManager(t)
+	srv := start(t, newHandler(m, Limits{MaxBytes: 512}, nil))
+
+	for _, token := range []string{"", "member", "admin"} {
+		if res := post(t, srv, token, "hello"); res.status != http.StatusOK || res.body != "done" {
+			t.Fatalf("token %q: %d %s", token, res.status, res.body)
+		}
+	}
+	// A dead session is reported instead of being downgraded to anonymous.
+	res := post(t, srv, "expired", "hello")
+	if res.status != http.StatusUnauthorized || !strings.Contains(res.body, "session") {
+		t.Fatalf("expired token: %d %s, want 401", res.status, res.body)
+	}
+
+	health := send(t, http.MethodGet, srv.URL+"/api/health", "", nil)
+	for _, want := range []string{`"appId":"compress-it"`, `"anonMaxBytes":512`, `"store":false`} {
+		if !strings.Contains(health.body, want) {
+			t.Fatalf("health = %s, want %s", health.body, want)
+		}
+	}
+	if strings.Contains(health.body, "demo") {
+		t.Fatalf("health = %s, want no demo", health.body)
 	}
 }
 
-func TestCompressIsOpenWithoutAuthManager(t *testing.T) {
-	srv := newTestServer(t, nil)
+func TestNoSignInWithoutAuthManager(t *testing.T) {
+	srv := start(t, newHandler(nil, Limits{}, nil))
 
-	res, err := http.Get(srv.URL + "/api/health")
-	if err != nil {
-		t.Fatal(err)
+	health := send(t, http.MethodGet, srv.URL+"/api/health", "", nil)
+	if !strings.Contains(health.body, `"auth":null`) {
+		t.Fatalf("health = %s, want auth null", health.body)
 	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	if !strings.Contains(string(body), `"auth":null`) {
-		t.Fatalf("health = %s, want auth null", body)
+	if res := post(t, srv, "", "hello"); res.status != http.StatusOK {
+		t.Fatalf("open server answered %d", res.status)
 	}
+}
 
-	post, err := http.Post(srv.URL+"/api/compress?name=a.txt", "text/plain", strings.NewReader("hello"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer post.Body.Close()
-	if post.StatusCode == http.StatusUnauthorized {
-		t.Fatalf("open server answered 401")
+func TestDemoLoginIsGone(t *testing.T) {
+	m, _ := fakeManager(t)
+	srv := start(t, newHandler(m, Limits{}, nil))
+
+	if res := send(t, http.MethodPost, srv.URL+"/api/demo-login", "", nil); res.status != http.StatusNotFound {
+		t.Fatalf("demo login: %d, want 404", res.status)
 	}
 }
 
@@ -111,124 +170,42 @@ func (s *recordingStore) Put(_ context.Context, name, _ string, _ int64, body io
 	return "compress-it/" + name, nil
 }
 
-func TestSaveToBucketNeedsPermission(t *testing.T) {
-	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.Header.Get("Authorization") {
-		case "Bearer admin":
-			w.Write([]byte(`{"user":{"id":"u1","email":"me@example.com","name":"Me"},"app":{"role":"admin","permissions":["*"]}}`))
-		case "Bearer demo":
-			w.Write([]byte(`{"user":{"id":"u2","email":"demo@example.com","name":"Demo"},"app":{"role":"demo","permissions":[]}}`))
-		default:
-			w.WriteHeader(http.StatusUnauthorized)
-		}
-	}))
-	defer manager.Close()
-	m := auth.NewManager(manager.URL, "compress-it", manager.Client())
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	put := func(srv *httptest.Server, token, name string) *http.Response {
-		t.Helper()
-		req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/store?name="+name, strings.NewReader("bytes"))
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { res.Body.Close() })
-		return res
-	}
-
+func TestSaveToBucketIsAdminOnly(t *testing.T) {
+	m, _ := fakeManager(t)
 	store := &recordingStore{got: map[string]string{}}
-	srv := httptest.NewServer(New(compress.NewService(), 1<<20, "", log, m).WithStore(store))
-	defer srv.Close()
+	srv := start(t, newHandler(m, Limits{MaxBytes: 2}, nil).WithStore(store))
 
-	if res := put(srv, "", "a.webp"); res.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("no token: %d, want 401", res.StatusCode)
+	put := func(srv *httptest.Server, token string) reply {
+		t.Helper()
+		return send(t, http.MethodPut, srv.URL+"/api/store?name=a.webp", token, strings.NewReader("bytes"))
 	}
-	if res := put(srv, "demo", "a.webp"); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("demo user: %d, want 403", res.StatusCode)
+
+	for token, want := range map[string]int{"": 401, "expired": 401, "member": 403} {
+		if res := put(srv, token); res.status != want {
+			t.Fatalf("token %q: %d, want %d", token, res.status, want)
+		}
 	}
 	if len(store.got) != 0 {
-		t.Fatalf("the demo user saved %v", store.got)
+		t.Fatalf("saved without being admin: %v", store.got)
 	}
-	res := put(srv, "admin", "a.webp")
-	body, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"key":"compress-it/a.webp"`) || store.got["a.webp"] != "bytes" {
-		t.Fatalf("admin: %d %s, stored %v", res.StatusCode, body, store.got)
+	// The anonymous size limit (2 bytes here) does not apply to the admin.
+	res := put(srv, "admin")
+	if res.status != http.StatusOK || !strings.Contains(res.body, `"key":"compress-it/a.webp"`) || store.got["a.webp"] != "bytes" {
+		t.Fatalf("admin: %d %s, stored %v", res.status, res.body, store.got)
 	}
 
 	// A name that is taken answers 409.
 	store.err = storage.ErrExists
-	if res := put(srv, "admin", "a.webp"); res.StatusCode != http.StatusConflict {
-		t.Fatalf("name taken: %d, want 409", res.StatusCode)
+	if res := put(srv, "admin"); res.status != http.StatusConflict {
+		t.Fatalf("name taken: %d, want 409", res.status)
+	}
+	if health := send(t, http.MethodGet, srv.URL+"/api/health", "", nil); !strings.Contains(health.body, `"store":true`) {
+		t.Fatalf("health = %s, want store true", health.body)
 	}
 
-	// The page learns from health whether to offer the button.
-	health, err := http.Get(srv.URL + "/api/health")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer health.Body.Close()
-	hb, _ := io.ReadAll(health.Body)
-	if !strings.Contains(string(hb), `"store":true`) {
-		t.Fatalf("health = %s, want store true", hb)
-	}
-
-	// Without a bucket, even an admin gets 404 and health says so.
-	none := newTestServer(t, m)
-	if res := put(none, "admin", "a.webp"); res.StatusCode != http.StatusNotFound {
-		t.Fatalf("no bucket: %d, want 404", res.StatusCode)
-	}
-	noneHealth, err := http.Get(none.URL + "/api/health")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer noneHealth.Body.Close()
-	nb, _ := io.ReadAll(noneHealth.Body)
-	if !strings.Contains(string(nb), `"store":false`) {
-		t.Fatalf("health = %s, want store false", nb)
-	}
-}
-
-func TestDemoLogin(t *testing.T) {
-	manager := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("set-auth-token", "demo-token")
-	}))
-	defer manager.Close()
-	m := auth.NewManager(manager.URL, "compress-it", manager.Client())
-
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	with := httptest.NewServer(New(compress.NewService(), 1<<20, "", log, m).WithDemo(auth.NewDemoAccount(m, "demo@example.com", "pw")))
-	defer with.Close()
-	res, err := http.Post(with.URL+"/api/demo-login", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"token":"demo-token"`) {
-		t.Fatalf("demo login = %d %s", res.StatusCode, body)
-	}
-	health, err := http.Get(with.URL + "/api/health")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer health.Body.Close()
-	hb, _ := io.ReadAll(health.Body)
-	if !strings.Contains(string(hb), `"demo":true`) {
-		t.Fatalf("health = %s, want demo true", hb)
-	}
-
-	without := newTestServer(t, m)
-	res2, err := http.Post(without.URL+"/api/demo-login", "application/json", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res2.Body.Close()
-	if res2.StatusCode != http.StatusNotFound {
-		t.Fatalf("no demo configured: %d, want 404", res2.StatusCode)
+	// Without a bucket, even an admin gets 404.
+	none := start(t, newHandler(m, Limits{}, nil))
+	if res := put(none, "admin"); res.status != http.StatusNotFound {
+		t.Fatalf("no bucket: %d, want 404", res.status)
 	}
 }

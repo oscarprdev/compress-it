@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"time"
 )
 
 type mediaFormat struct {
@@ -53,6 +55,14 @@ var (
 	videoExts = []string{".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".wmv", ".flv", ".mpeg", ".mpg", ".3gp"}
 	audioExts = []string{".mp3", ".wav", ".flac", ".aac", ".m4a", ".ogg", ".opus", ".aiff", ".aif", ".wma"}
 )
+
+// demuxers are the containers ffmpeg may read. Playlist formats (concat, HLS,
+// DASH) are left out on purpose: they make ffmpeg open other files.
+const demuxers = "mov,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegvideo,m4v,h264,hevc," +
+	"mp3,wav,w64,flac,aac,ac3,eac3,ogg,aiff,amr,caf"
+
+// waitDelay is how long a killed ffmpeg has to let go of its output.
+const waitDelay = 5 * time.Second
 
 // MediaCompressor transcodes video and audio with ffmpeg.
 type MediaCompressor struct {
@@ -119,13 +129,23 @@ func (c *MediaCompressor) Compress(ctx context.Context, src Source, format Forma
 	tmp.Close()
 	defer os.Remove(tmpPath)
 
-	args := append([]string{"-hide_banner", "-loglevel", "error", "-y", "-i", src.Path}, chosen.args...)
+	// The options before -i restrict what the upload can make ffmpeg do.
+	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+		"-protocol_whitelist", "file", "-format_whitelist", demuxers}
+	if src.MaxPixels > 0 {
+		args = append(args, "-max_pixels", strconv.FormatInt(src.MaxPixels, 10))
+	}
+	args = append(append(args, "-i", src.Path), chosen.args...)
 	args = append(args, tmpPath)
 
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, c.ffmpeg, args...)
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = waitDelay
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("ffmpeg: %w", ctx.Err())
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()

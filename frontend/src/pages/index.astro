@@ -5,7 +5,7 @@ import '../styles/global.css';
 import ConfirmDialog from '../components/ConfirmDialog.astro';
 import Dropzone from '../components/Dropzone.astro';
 import Files from '../components/Files.astro';
-import Login from '../components/Login.astro';
+import SignInDialog from '../components/SignInDialog.astro';
 import Toaster from '../components/Toaster.astro';
 ---
 
@@ -14,7 +14,7 @@ import Toaster from '../components/Toaster.astro';
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="Make files lighter. Everything stays on your machine." />
+    <meta name="description" content="Make files lighter. They are sent to the server to be compressed, then deleted." />
     <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#1a1918" media="(prefers-color-scheme: dark)" />
     <link
@@ -45,11 +45,10 @@ import Toaster from '../components/Toaster.astro';
       </main>
     </div>
 
-    <Login />
-
     <div class="app" data-app hidden>
       <header class="topbar">
         <a class="brand" href="/">compress<span>·</span>it</a>
+        <button class="btn btn-ghost btn-sm btn-quiet" type="button" data-signin hidden>Admin sign in</button>
         <div class="account" data-account hidden>
           <span data-user></span>
           <button class="btn btn-ghost btn-sm btn-quiet" type="button" data-signout>Sign out</button>
@@ -63,6 +62,7 @@ import Toaster from '../components/Toaster.astro';
 
     <Toaster />
     <ConfirmDialog />
+    <SignInDialog />
 
     <script>
       import '../scripts/main.js';

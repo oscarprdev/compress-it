@@ -2,23 +2,22 @@ package auth
 
 import "testing"
 
-func TestSessionCan(t *testing.T) {
+func TestSessionIsAdmin(t *testing.T) {
 	cases := []struct {
 		name    string
 		session *Session
 		want    bool
 	}{
-		{"admin has everything", &Session{Role: "admin", Permissions: []string{"*"}}, true},
-		{"explicit permission", &Session{Role: "member", Permissions: []string{PermStore}}, true},
-		{"demo has none", &Session{Role: "demo", Permissions: []string{}}, false},
-		{"other permission only", &Session{Permissions: []string{"files:compress"}}, false},
+		{"admin", &Session{Role: "admin", Permissions: []string{"*"}}, true},
+		{"admin role without permissions", &Session{Role: "admin"}, true},
+		{"every permission but another role", &Session{Role: "member", Permissions: []string{"*"}}, false},
+		{"member", &Session{Role: "member", Permissions: []string{"bucket:store"}}, false},
 		{"not a member yet", &Session{}, false},
-		{"open server", &Session{Name: "anyone"}, false},
-		{"no session", nil, false},
+		{"anonymous", nil, false},
 	}
 	for _, c := range cases {
-		if got := c.session.Can(PermStore); got != c.want {
-			t.Errorf("%s: Can = %v, want %v", c.name, got, c.want)
+		if got := c.session.IsAdmin(); got != c.want {
+			t.Errorf("%s: IsAdmin = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

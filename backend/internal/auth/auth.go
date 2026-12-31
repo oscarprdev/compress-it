@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Config is what the frontend needs to sign users in. It is published by
+// Config is what the frontend needs to sign the admin in. It is published by
 // /api/health so the UI needs no build-time settings.
 type Config struct {
 	URL   string `json:"url"`
@@ -33,44 +33,35 @@ type Session struct {
 	Permissions []string
 }
 
-// PermStore is the permission that lets a user save files to the bucket. The
-// admin role has "*" in Auth Manager, which covers it. The demo role has none.
-const PermStore = "bucket:store"
+// RoleAdmin is the role in this app that may save files to the bucket and is
+// not held to the limits of anonymous callers.
+const RoleAdmin = "admin"
 
-// Can reports whether the user's role grants permission. "*" grants everything.
-// A session without a role (a user who is not a member yet, or the open
-// server) can do nothing that needs a permission.
-func (s *Session) Can(permission string) bool {
-	if s == nil {
-		return false
-	}
-	for _, p := range s.Permissions {
-		if p == "*" || p == permission {
-			return true
-		}
-	}
-	return false
+// IsAdmin reports whether the session belongs to an admin of this app. A nil
+// session is an anonymous caller.
+func (s *Session) IsAdmin() bool {
+	return s != nil && s.Role == RoleAdmin
 }
 
 // ErrUnauthorized means the token is missing, unknown or expired.
 var ErrUnauthorized = errors.New("not signed in")
 
 // Verifier is the strategy that checks tokens: Manager asks Auth Manager,
-// Open lets everyone in (local development without an Auth Manager).
+// Open has no sign-in at all, so every caller is anonymous.
 type Verifier interface {
 	// Config is nil when no sign-in is needed.
 	Config() *Config
 	Verify(ctx context.Context, token string) (*Session, error)
 }
 
-// Open needs no sign-in.
+// Open is the server without an Auth Manager.
 type Open struct{}
 
-// Config reports that no sign-in is needed.
+// Config reports that there is no sign-in.
 func (Open) Config() *Config { return nil }
 
-// Verify accepts anyone.
-func (Open) Verify(context.Context, string) (*Session, error) { return &Session{Name: "anyone"}, nil }
+// Verify knows no tokens.
+func (Open) Verify(context.Context, string) (*Session, error) { return nil, ErrUnauthorized }
 
 // Manager checks tokens against Auth Manager's get-session endpoint and
 // remembers the answers for a short while, so a batch of uploads doesn't call it
@@ -198,16 +189,14 @@ func (m *Manager) remember(key [sha256.Size]byte, s *Session, err error, ttl tim
 	m.cache[key] = entry{session: s, err: err, until: m.now().Add(ttl)}
 }
 
-// Authenticate reads the bearer token of r and checks it. It returns the
-// session, or the HTTP status and message to answer with.
+// Authenticate reads the bearer token of r and checks it. Signing in is
+// optional: without a token, or without an Auth Manager, the session is nil and
+// the caller is anonymous. A token that is sent must be good, otherwise it
+// returns the HTTP status and message to answer with.
 func Authenticate(v Verifier, r *http.Request) (*Session, int, string) {
-	if v.Config() == nil {
-		s, _ := v.Verify(r.Context(), "")
-		return s, 0, ""
-	}
 	token := BearerToken(r)
-	if token == "" {
-		return nil, http.StatusUnauthorized, "sign in to compress files"
+	if token == "" || v.Config() == nil {
+		return nil, 0, ""
 	}
 	s, err := v.Verify(r.Context(), token)
 	switch {

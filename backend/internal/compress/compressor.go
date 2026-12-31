@@ -31,6 +31,8 @@ type Source struct {
 	MIME string
 	Size int64
 	Path string
+	// MaxPixels caps the pixels an image or video may decode to, 0 for no cap.
+	MaxPixels int64
 }
 
 // Ext returns the lower-cased extension of the source file name.

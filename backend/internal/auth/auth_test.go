@@ -107,11 +107,11 @@ func TestAuthenticate(t *testing.T) {
 		return r
 	}
 
-	if s, status, _ := Authenticate(Open{}, req(http.MethodGet, "/api/compress", "")); status != 0 || s == nil {
-		t.Fatalf("Open: status %d, session %v", status, s)
+	if s, status, _ := Authenticate(Open{}, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s != nil {
+		t.Fatalf("Open: status %d, session %v, want an anonymous caller", status, s)
 	}
-	if _, status, msg := Authenticate(m, req(http.MethodGet, "/api/compress", "")); status != http.StatusUnauthorized || msg == "" {
-		t.Fatalf("no token: %d %q", status, msg)
+	if s, status, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "")); status != 0 || s != nil {
+		t.Fatalf("no token: status %d, session %v, want an anonymous caller", status, s)
 	}
 	if s, status, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s.Name != "Ada" {
 		t.Fatalf("header token: status %d, session %+v", status, s)
@@ -122,8 +122,8 @@ func TestAuthenticate(t *testing.T) {
 	if _, status, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer broken")); status != http.StatusBadGateway {
 		t.Fatalf("auth manager down: status %d", status)
 	}
-	// A token in the URL never authorizes anything.
-	if _, status, _ := Authenticate(m, req(http.MethodPost, "/api/compress?token=live", "")); status != http.StatusUnauthorized {
-		t.Fatalf("query token: status %d, want 401", status)
+	// A token in the URL never signs anyone in.
+	if s, status, _ := Authenticate(m, req(http.MethodPost, "/api/compress?token=live", "")); status != 0 || s != nil {
+		t.Fatalf("query token: status %d, session %v, want an anonymous caller", status, s)
 	}
 }

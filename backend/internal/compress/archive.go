@@ -40,14 +40,28 @@ func (c *ArchiveCompressor) Compress(ctx context.Context, src Source, format For
 		return err
 	}
 	defer in.Close()
+	r := ctxReader{ctx, in}
 
 	switch format.ID {
 	case formatGzip.ID:
-		return c.gzip(src, in, dst)
+		return c.gzip(src, r, dst)
 	case formatZip.ID:
-		return c.zip(src, in, dst)
+		return c.zip(src, r, dst)
 	}
 	return fmt.Errorf("%w: %q", ErrUnsupportedFormat, format.ID)
+}
+
+// ctxReader stops the copy once the context is done.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r ctxReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
 }
 
 func (c *ArchiveCompressor) gzip(src Source, in io.Reader, dst io.Writer) error {

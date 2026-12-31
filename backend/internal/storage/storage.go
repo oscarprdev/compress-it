@@ -1,6 +1,6 @@
 // Package storage keeps a copy of a compressed file outside the browser, in a
 // bucket other apps can read. Compression itself stays stateless: files only
-// get here when a user with permission asks for it.
+// get here when the admin asks for it.
 package storage
 
 import (
