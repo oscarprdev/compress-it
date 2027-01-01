@@ -14,6 +14,8 @@
  * @property {string} [error]
  * @property {{ state: 'saving' | 'saved', format: string, key?: string }} [bucket]
  *   The copy kept in the bucket: which format it was saved in and where.
+ * @property {string} [stack]       Id of the file this is another version of.
+ * @property {number} [raisedAt]    When it last came to the top of its stack.
  */
 
 import { moveFiles } from './merge.js';

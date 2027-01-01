@@ -6,7 +6,7 @@ A tiny file compressor. Drop any file, get a lighter version, and download it in
 
 - **Compression happens on the server.** Each file is sent to a small Go server, compressed, sent back and deleted. The server keeps no copy.
 - **Your files stay in this browser.** They live in IndexedDB and survive reloads, signing in and signing out. The one exception is the admin saving a file to the [bucket](#the-bucket).
-- **One page.** A dropzone and a grid of every file you compressed. Change the format of any card at any time and download again.
+- **One page.** A dropzone and a grid of every file you compressed. Change the format of any card at any time: each format is kept as its own card, stacked with the others. Click a card behind to bring it to the front.
 
 ## Stack
 
