@@ -84,7 +84,7 @@ import { storageNotice } from '../scripts/landing.js';
 </div>
 
 <template data-card-template>
-  <li class="card" data-state="working">
+  <div class="card" data-state="working">
     <div class="tile">
       <img alt="" hidden />
       <div class="placeholder">
@@ -120,5 +120,12 @@ import { storageNotice } from '../scripts/landing.js';
       </button>
       <button type="button" class="btn btn-secondary btn-sm retry">Retry</button>
     </div>
-  </li>
+    <!-- Covers a card that sits behind another one: a click anywhere on it brings it to the front. -->
+    <div class="behind" hidden>
+      <button type="button" class="raise"></button>
+      <div class="tooltip" role="tooltip" hidden>
+        <div class="tooltip-body"></div>
+      </div>
+    </div>
+  </div>
 </template>

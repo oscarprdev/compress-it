@@ -7,6 +7,7 @@
 
 import { alwaysYes } from './confirm-dialog.js';
 import { formatBytes, plural } from './format.js';
+import { stackOf, topVersions } from './stack.js';
 import { silent } from './toast.js';
 
 /**
@@ -80,7 +81,8 @@ export class App {
     this.#confirm = confirm;
 
     view.bind({
-      onFormat: (id, format) => this.#enqueue(id, format),
+      onFormat: (id, format) => this.convert(id, format),
+      onRaise: (id) => this.raise(id),
       onRetry: (id) => this.#enqueue(id),
       onStore: (id) => this.save(id),
       onDownload: (id) => this.download(id),
@@ -121,6 +123,58 @@ export class App {
       this.#view.render(record);
       this.#enqueue(record.id);
     }
+    await this.#summarize();
+  }
+
+  /**
+   * Converts a file to another format. A compressed file is kept: the new
+   * format becomes a version of its own, on top of it.
+   * @param {string} id
+   * @param {string} format
+   */
+  async convert(id, format) {
+    const records = await this.#store.all();
+    const record = records.find((r) => r.id === id);
+    if (!record) return;
+    const existing = records.find((r) => stackOf(r) === stackOf(record) && r.format === format);
+    if (existing) {
+      // Puts the select back on the format this card still has.
+      this.#view.render(record);
+      return this.raise(existing.id);
+    }
+    // Nothing to keep yet.
+    if (record.status !== 'ready') return this.#enqueue(id, format);
+
+    /** @type {FileRecord} */
+    const version = {
+      id: crypto.randomUUID(),
+      name: record.name,
+      type: record.type,
+      size: record.size,
+      // The same date keeps every version in the same place in the grid.
+      createdAt: record.createdAt,
+      original: record.original,
+      status: 'working',
+      format,
+      formats: record.formats,
+      stack: stackOf(record),
+      raisedAt: Date.now(),
+    };
+    await this.#store.put(version);
+    this.#view.render(record);
+    await this.#enqueue(version.id);
+  }
+
+  /**
+   * Brings a version to the top of its stack, and remembers it for the next visit.
+   * @param {string} id
+   */
+  async raise(id) {
+    const record = await this.#store.get(id);
+    if (!record) return;
+    record.raisedAt = Date.now();
+    await this.#store.put(record);
+    this.#view.render(record);
     await this.#summarize();
   }
 
@@ -206,7 +260,8 @@ export class App {
   }
 
   async clear() {
-    const count = (await this.#store.all()).length;
+    // The same count as the header.
+    const count = topVersions(await this.#store.all()).length;
     if (!count) return;
     const confirmed = await this.#confirm.ask({
       title: 'Remove all files?',

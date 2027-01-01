@@ -1,10 +1,13 @@
 import { errorText, extensionOf, formatBytes, formatChange, plural, savingsChip } from './format.js';
+import { backToFront, stackOf, topVersions } from './stack.js';
+import { attachTooltip } from './tooltip.js';
 
 /** @typedef {import('./file-store.js').FileRecord} FileRecord */
 
 /**
  * @typedef {Object} GridHandlers
  * @property {(id: string, format: string) => void} onFormat
+ * @property {(id: string) => void} onRaise
  * @property {(id: string) => void} onDownload
  * @property {(id: string) => void} onRetry
  * @property {(id: string) => void} onStore
@@ -13,8 +16,9 @@ import { errorText, extensionOf, formatBytes, formatChange, plural, savingsChip 
  */
 
 /**
- * Renders file records as cards, plus the header summary, the empty state and
- * the item menu. Holds no state besides DOM nodes and the records it was given.
+ * Renders file records as cards, the versions of a file stacked in one grid
+ * cell, plus the header summary, the empty state and the item menu. Holds no
+ * state besides DOM nodes and the records it was given.
  */
 export class GridView {
   #grid;
@@ -33,6 +37,8 @@ export class GridView {
   #canStore;
   /** @type {Map<string, HTMLElement>} */
   #cards = new Map();
+  /** @type {Map<string, HTMLElement>} */
+  #stacks = new Map();
   /** @type {Map<string, FileRecord>} */
   #records = new Map();
   /** @type {Map<string, { blob: Blob, url: string }>} */
@@ -78,6 +84,7 @@ export class GridView {
       const button = /** @type {HTMLElement} */ (e.target).closest('button');
       const id = button && this.#idOf(button);
       if (!button || !id) return;
+      if (button.classList.contains('raise')) this.#handlers?.onRaise(id);
       if (button.classList.contains('more')) this.#toggleMenu(id, button);
       if (button.classList.contains('download')) this.#handlers?.onDownload(id);
       if (button.classList.contains('retry')) this.#handlers?.onRetry(id);
@@ -87,7 +94,7 @@ export class GridView {
     this.#grid.addEventListener('contextmenu', (e) => {
       const target = /** @type {HTMLElement} */ (e.target);
       const id = this.#idOf(target);
-      if (!id || target.closest('select')) return;
+      if (!id || target.closest('select, .behind')) return;
       e.preventDefault();
       const opener = /** @type {HTMLElement} */ (this.#cards.get(id)?.querySelector('.more'));
       this.#openMenu(id, opener, { x: e.clientX, y: e.clientY });
@@ -123,22 +130,24 @@ export class GridView {
   }
 
   /**
-   * Creates or updates the card of a record. New cards go in date order, newest
-   * first, so a file brought back with Undo returns to where it was.
+   * Creates or updates the card of a record, in the stack of its file.
    * @param {FileRecord} record
    */
   render(record) {
     this.#records.set(record.id, record);
+    const stack = this.#stackFor(record);
     let card = this.#cards.get(record.id);
     if (!card) {
       card = /** @type {HTMLElement} */ (
         /** @type {DocumentFragment} */ (this.#template.content.cloneNode(true)).firstElementChild
       );
       card.dataset.id = record.id;
-      const next = [.../** @type {HTMLCollectionOf<HTMLElement>} */ (this.#grid.children)].find(
-        (el) => (this.#records.get(el.dataset.id ?? '')?.createdAt ?? 0) < record.createdAt,
-      );
-      this.#grid.insertBefore(card, next ?? null);
+      const behind = /** @type {HTMLElement} */ (card.querySelector('.behind'));
+      const tip = /** @type {HTMLElement} */ (behind.querySelector('.tooltip'));
+      tip.id = `size-${record.id}`;
+      behind.querySelector('.raise')?.setAttribute('aria-describedby', tip.id);
+      attachTooltip(behind);
+      stack.append(card);
       this.#cards.set(record.id, card);
     }
 
@@ -166,6 +175,8 @@ export class GridView {
       saving.textContent = '';
     }
     $('.meta').title = [sizes.textContent, saving.textContent].filter(Boolean).join(' · ');
+    $('.tooltip-body').textContent = $('.meta').title;
+    $('.raise').setAttribute('aria-label', `Bring ${record.name} (${(record.format ?? '').toUpperCase()}) to the front`);
 
     const chip = $('.chip');
     const savings = savingsChip(record);
@@ -188,17 +199,84 @@ export class GridView {
     select.disabled = working || !record.formats?.length;
 
     /** @type {HTMLButtonElement} */ ($('.download')).disabled = !ready;
+    this.#arrange(stack);
     this.#sync();
     if (this.#menuId === record.id && !this.#menu.hidden) this.#updateMenu();
+  }
+
+  /**
+   * The grid cell of a file. New ones go in date order, newest first, so a file
+   * brought back with Undo returns to where it was.
+   * @param {FileRecord} record
+   */
+  #stackFor(record) {
+    const key = stackOf(record);
+    let stack = this.#stacks.get(key);
+    if (!stack) {
+      stack = document.createElement('li');
+      stack.className = 'stack';
+      const next = [...this.#grid.children].find((el) => this.#versionsIn(el)[0].createdAt < record.createdAt);
+      this.#grid.insertBefore(stack, next ?? null);
+      this.#stacks.set(key, stack);
+    }
+    return stack;
+  }
+
+  /** @param {Element} stack */
+  #versionsIn(stack) {
+    return [.../** @type {HTMLCollectionOf<HTMLElement>} */ (stack.children)].map(
+      (card) => /** @type {FileRecord} */ (this.#records.get(card.dataset.id ?? '')),
+    );
+  }
+
+  /**
+   * Layers the cards of a stack. Only the top one can be used; the ones behind
+   * it just come to the front. The cards stay where they are in the DOM, so
+   * moving one doesn't play its entrance again.
+   * @param {HTMLElement} stack
+   */
+  #arrange(stack) {
+    const versions = backToFront(this.#versionsIn(stack));
+    const cards = versions.map(({ id }) => /** @type {HTMLElement} */ (this.#cards.get(id)));
+    const top = cards[cards.length - 1];
+    stack.style.setProperty('--layers', String(cards.length));
+    cards.forEach((card, layer) => {
+      card.style.setProperty('--layer', String(layer));
+      for (const el of /** @type {NodeListOf<HTMLElement>} */ (card.querySelectorAll('.tile, .info, .actions'))) {
+        el.inert = card !== top;
+      }
+    });
+
+    // The focused control was just covered, or brought its card here and is about
+    // to hide. Focus moves before that, so the tooltip notices and closes.
+    const active = document.activeElement;
+    if (active && stack.contains(active) && (active.closest('[inert]') || active === top.querySelector('.raise'))) {
+      /** @type {HTMLElement} */ (top.querySelector('.more')).focus();
+    }
+    for (const card of cards) {
+      /** @type {HTMLElement} */ (card.querySelector('.behind')).hidden = card === top;
+    }
   }
 
   /** @param {string} id */
   remove(id) {
     if (this.#menuId === id) this.#closeMenu();
-    this.#cards.get(id)?.remove();
+    const card = this.#cards.get(id);
+    const record = this.#records.get(id);
+    if (!card || !record) return;
+    card.remove();
     this.#cards.delete(id);
     this.#records.delete(id);
     this.#dropPreview(id);
+
+    const key = stackOf(record);
+    const stack = /** @type {HTMLElement} */ (this.#stacks.get(key));
+    if (stack.childElementCount) {
+      this.#arrange(stack);
+    } else {
+      stack.remove();
+      this.#stacks.delete(key);
+    }
     this.#sync();
   }
 
@@ -208,17 +286,19 @@ export class GridView {
 
   /**
    * The line under the page title: how many files, and how much they saved.
+   * A stack counts as the version on top, so the totals match the cards in view.
    * @param {FileRecord[]} records
    */
   summarize(records) {
-    const saved = records.reduce((sum, r) => {
+    const files = topVersions(records);
+    const saved = files.reduce((sum, r) => {
       if (r.status !== 'ready' || !r.output) return sum;
       return sum + Math.max(0, r.size - r.output.size);
     }, 0);
-    const parts = [plural(records.length, { one: '{n} file', other: '{n} files' })];
+    const parts = [plural(files.length, { one: '{n} file', other: '{n} files' })];
     if (saved > 0) parts.push(`${formatBytes(saved)} saved`);
     // The empty state speaks for itself: no "0 files" above it.
-    this.#summary.textContent = records.length ? parts.join(' · ') : '';
+    this.#summary.textContent = files.length ? parts.join(' · ') : '';
   }
 
   /**
