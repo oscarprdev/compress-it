@@ -7,8 +7,10 @@ import { Dropzone } from './dropzone.js';
 import { FileStore, mergeUserFiles } from './file-store.js';
 import { formatBytes } from './format.js';
 import { GridView } from './grid-view.js';
+import { bindSignIn, storageNotice } from './landing.js';
 import { SignInDialog } from './sign-in-dialog.js';
 import { Toaster } from './toast.js';
+import { attachTooltip } from './tooltip.js';
 
 /** Carries a message over the reload that follows a session ending. */
 const NOTICE_KEY = 'compress-it.notice';
@@ -74,27 +76,27 @@ async function boot() {
       await auth.signOut();
       location.reload();
     });
-  } else if (auth) {
-    const dialog = new SignInDialog(
-      /** @type {HTMLDialogElement} */ (find('[data-signin-dialog]')),
-      auth,
-      () => location.reload(),
-    );
-    const button = find('[data-signin]');
-    button.addEventListener('click', () => dialog.open());
-    button.hidden = false;
   }
 
   const canStore = Boolean(admin) && settings.store;
   const maxBytes = admin ? Infinity : settings.maxBytes;
-  if (canStore) find('[data-kept]').textContent = 'Your copies are kept in this browser, unless you save one to the bucket.';
+  find('[data-storage-notice]').textContent = storageNotice({ signedIn: Boolean(admin), canStore });
   if (Number.isFinite(maxBytes)) {
     const limit = find('[data-limit]');
-    limit.textContent = `Up to ${formatBytes(maxBytes)} per file.`;
+    limit.textContent = `Max ${formatBytes(maxBytes)} per file.`;
     limit.hidden = false;
   }
 
   const toaster = new Toaster(find('[data-toaster]'));
+  const dialog =
+    auth && !admin
+      ? new SignInDialog(/** @type {HTMLDialogElement} */ (find('[data-signin-dialog]')), auth, () => location.reload())
+      : undefined;
+  bindSignIn(find('[data-signin]'), {
+    signedIn: Boolean(admin),
+    open: dialog && (() => dialog.open()),
+    notify: (message) => toaster.notice(message),
+  });
   const app = new App({
     store,
     client: new CompressClient(
@@ -118,7 +120,9 @@ async function boot() {
     confirm: new ConfirmDialog(/** @type {HTMLDialogElement} */ (find('[data-confirm]'))),
   });
   new Dropzone(find('[data-dropzone]'), (files) => app.add(files));
-  app.start();
+  // Loaded before the page shows, so people with files never see the empty state flash by.
+  await app.start().catch(() => toaster.error('Couldn’t load your files.'));
+  attachTooltip(find('[data-tooltip]'));
 
   find('[data-boot]').hidden = true;
   find('[data-app]').hidden = false;

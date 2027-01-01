@@ -1,6 +1,6 @@
 ---
-import '@fontsource-variable/figtree';
-import '@fontsource-variable/geist-mono';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/sofia-sans-extra-condensed';
 import '../styles/global.css';
 import ConfirmDialog from '../components/ConfirmDialog.astro';
 import Dropzone from '../components/Dropzone.astro';
@@ -15,11 +15,11 @@ import Toaster from '../components/Toaster.astro';
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="Make files lighter. They are sent to the server to be compressed, then deleted." />
-    <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a1918" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231c1c1a'/%3E%3Cpath d='M10 13l6-5 6 5M10 19l6 5 6-5' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181d'/%3E%3Cpath d='M10 13l6-5 6 5M10 19l6 5 6-5' fill='none' stroke='%23d4f56b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <title>compress-it</title>
   </head>
@@ -48,7 +48,7 @@ import Toaster from '../components/Toaster.astro';
     <div class="app" data-app hidden>
       <header class="topbar">
         <a class="brand" href="/">compress<span>·</span>it</a>
-        <button class="btn btn-ghost btn-sm btn-quiet" type="button" data-signin hidden>Admin sign in</button>
+        <button class="btn btn-secondary btn-sm signin" type="button" data-signin>Admin sign in</button>
         <div class="account" data-account hidden>
           <span data-user></span>
           <button class="btn btn-ghost btn-sm btn-quiet" type="button" data-signout>Sign out</button>

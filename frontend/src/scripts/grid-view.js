@@ -217,12 +217,13 @@ export class GridView {
     }, 0);
     const parts = [plural(records.length, { one: '{n} file', other: '{n} files' })];
     if (saved > 0) parts.push(`${formatBytes(saved)} saved`);
-    this.#summary.textContent = parts.join(' · ');
+    // The empty state speaks for itself: no "0 files" above it.
+    this.#summary.textContent = records.length ? parts.join(' · ') : '';
   }
 
   /**
    * Shows the empty state or the grid. The header actions only show next to
-   * the grid, so the empty state's Choose files is the one primary button.
+   * the grid; on an empty page the drop area is the one action.
    */
   #sync() {
     const any = this.#cards.size > 0;

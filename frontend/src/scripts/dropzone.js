@@ -1,5 +1,5 @@
 /**
- * Picks files from the "Choose files" buttons or from a drop anywhere on the
+ * Picks files from the data-choose buttons or from a drop anywhere on the
  * page, which shows a full-page overlay while files are dragged over it.
  */
 export class Dropzone {

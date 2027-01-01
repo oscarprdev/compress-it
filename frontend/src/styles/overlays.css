@@ -6,12 +6,12 @@
   position: fixed;
   inset-inline: 0;
   bottom: max(1.5rem, env(safe-area-inset-bottom));
-  z-index: 60;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
-  padding-inline: 1rem;
+  gap: var(--space-2);
+  padding-inline: var(--space-4);
   pointer-events: none;
 }
 
@@ -20,15 +20,15 @@
   align-items: center;
   gap: 0.625rem;
   max-width: min(26rem, 100%);
-  padding: 0.75rem 1rem;
+  padding: var(--space-3) var(--space-4);
   /* Transparent until Windows high contrast draws it: the shadow ring is dropped there. */
-  border: 1px solid transparent;
-  border-radius: var(--radius-2xl);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--popover);
   color: var(--popover-foreground);
-  font-size: 0.875rem;
+  font-size: var(--text-md);
   line-height: 1.45;
-  box-shadow: var(--ring-soft), var(--shadow-lg);
+  box-shadow: var(--shadow-md);
   pointer-events: auto;
   animation: fade-in 0.2s ease-out;
 }
@@ -48,6 +48,10 @@
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.toast[data-kind='success'] svg {
+  color: var(--success-text);
 }
 
 .toast[data-kind='error'] svg {
@@ -72,16 +76,16 @@
 
 .menu {
   position: fixed;
-  z-index: 40;
+  z-index: var(--z-menu);
   min-width: 11rem;
   max-width: min(18rem, calc(100% - 1rem));
-  padding: 0.25rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-2xl);
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--popover);
   color: var(--popover-foreground);
   /* No opening animation: it opens many times a session and should feel instant. */
-  box-shadow: var(--ring-soft), var(--shadow-2xl);
+  box-shadow: var(--shadow-lg);
 }
 
 .menu-item {
@@ -89,27 +93,27 @@
   align-items: center;
   gap: 0.625rem;
   width: 100%;
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
   border: 0;
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-sm);
   background: none;
   color: inherit;
-  font: 500 0.875rem/1.45 var(--font-sans);
+  font: 500 var(--text-md) / 1.45 var(--font-sans);
   text-align: start;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
 .menu-item:focus-visible {
-  background: var(--accent);
-  color: var(--accent-foreground);
-  box-shadow: none;
+  outline-offset: -2px;
+  background: var(--secondary);
+  color: var(--secondary-foreground);
 }
 
 @media (hover: hover) {
   .menu-item:hover:not(:disabled) {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--secondary);
+    color: var(--secondary-foreground);
   }
 
   .menu-item[data-destructive]:hover:not(:disabled) {
@@ -142,12 +146,12 @@
 .menu-label {
   display: grid;
   gap: 0.125rem;
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-2) var(--space-3);
 }
 
 .menu-name {
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: var(--text-md);
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -157,7 +161,7 @@
 
 .menu-separator {
   height: 1px;
-  margin: 0.25rem -0.25rem;
+  margin: var(--space-1) -0.25rem;
   background: var(--border);
 }
 
@@ -166,14 +170,14 @@
 .dialog {
   width: min(28rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
-  padding: 1.5rem;
+  padding: var(--space-6);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid transparent;
-  border-radius: var(--radius-4xl);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: var(--ring-soft), var(--shadow-xl);
+  box-shadow: var(--shadow-xl);
   /* Leaving: quicker than arriving. allow-discrete keeps it in the top layer while it fades. */
   opacity: 0;
   transition:
@@ -229,25 +233,27 @@
 
 .dialog form {
   display: grid;
-  gap: 1.5rem;
+  gap: var(--space-6);
 }
 
 .dialog-title {
-  font-size: 1.125rem;
-  line-height: 1.4;
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  line-height: 1.1;
+  font-weight: 800;
+  text-transform: uppercase;
   overflow-wrap: anywhere;
 }
 
 .dialog-text {
-  margin-top: 0.5rem;
+  margin-top: var(--space-2);
   color: var(--muted-foreground);
-  font-size: 0.875rem;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 
 .dialog-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }

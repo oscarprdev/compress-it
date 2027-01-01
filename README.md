@@ -12,7 +12,7 @@ A tiny file compressor. Drop any file, get a lighter version, and download it in
 
 | Part | Tech |
 | --- | --- |
-| Page | Astro (static), styled like tiny-bucket: same tokens, Figtree and Geist Mono, Hugeicons |
+| Page | Astro (static), MetaMask-inspired tokens, Inter and Sofia Sans Extra Condensed, Hugeicons |
 | Client | Vanilla JavaScript (IndexedDB + `fetch`) |
 | Server | Go, optional `ffmpeg` for video and audio |
 
@@ -87,7 +87,7 @@ The counters live in memory: they reset on restart and are per instance.
 
 ## Admin sign-in
 
-There is no sign-up and no login wall. When `AUTH_URL` is set, the page offers **Admin sign in**, which checks the account against [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. The admin is whoever has the app role `admin` there. Any other account is signed out again.
+There is no sign-up and no login wall. The page always offers **Admin sign in**; without `AUTH_URL` it only says sign-in isn't set up. With it, signing in checks the account against [Auth Manager](https://tiny-auth-manager.vercel.app), the Better Auth server shared by all the apps. The admin is whoever has the app role `admin` there. Any other account is signed out again.
 
 | Variable | Meaning |
 | --- | --- |

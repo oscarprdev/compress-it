@@ -3,7 +3,7 @@
 .fields {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--space-4);
 }
 
 .field {
@@ -13,12 +13,12 @@
 }
 
 .field-label {
-  padding-inline: 0.25rem;
-  font-size: 0.875rem;
-  font-weight: 500;
+  padding-inline: var(--space-1);
+  font-size: var(--text-md);
+  font-weight: 600;
 }
 
 .forgot {
   align-self: flex-start;
-  padding-inline: 0.25rem;
+  padding-inline: var(--space-1);
 }

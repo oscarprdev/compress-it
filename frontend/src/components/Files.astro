@@ -1,15 +1,18 @@
 ---
 import {
+  Alert02Icon,
   ArrowDown01Icon,
   CloudUploadIcon,
   Delete02Icon,
   Download01Icon,
   File01Icon,
   FolderOpenIcon,
+  InformationCircleIcon,
   Loading03Icon,
   MoreHorizontalIcon,
 } from '@hugeicons/core-free-icons';
 import Icon from './Icon.astro';
+import { storageNotice } from '../scripts/landing.js';
 ---
 
 <section class="files" aria-label="Files">
@@ -25,20 +28,38 @@ import Icon from './Icon.astro';
   </div>
 
   <div class="empty" data-empty>
-    <div class="empty-media">
-      <Icon icon={FolderOpenIcon} strokeWidth={1.5} />
-    </div>
-    <div class="empty-text">
-      <h2 class="empty-title">No files yet</h2>
-      <p class="empty-description">Drop files anywhere on this page, or choose them from your computer.</p>
-    </div>
-    <button type="button" class="btn btn-lg" data-choose>Choose files</button>
-    <p class="caption empty-note">
-      Files are sent to the server to be compressed, then deleted. <span data-kept
-        >Your copies are kept only in this browser.</span
+    <button type="button" class="drop" data-choose>
+      <span class="empty-media">
+        <Icon icon={FolderOpenIcon} strokeWidth={1.5} />
+      </span>
+      <span class="drop-label">Drop files or browse</span>
+    </button>
+    <!-- A sibling of the drop button: buttons can't be nested. -->
+    <div class="drop-info" data-tooltip>
+      <button
+        type="button"
+        class="btn btn-ghost btn-quiet btn-icon-sm"
+        aria-label="Privacy and limits"
+        aria-describedby="drop-info-tip"
       >
-      <span class="empty-limit" data-limit hidden></span>
-    </p>
+        <Icon icon={InformationCircleIcon} />
+      </button>
+      <div class="tooltip" role="tooltip" id="drop-info-tip" hidden>
+        <div class="tooltip-body">
+          <p>Compressed on our server, then deleted.</p>
+          <p data-limit hidden></p>
+        </div>
+      </div>
+    </div>
+
+    <div class="hero">
+      <h2 class="hero-title">Big files, meet your diet.</h2>
+      <p class="hero-lead">Drop it, we squeeze it, you grab the lighter one. No account, no drama.</p>
+      <p class="notice">
+        <span class="notice-mark"><Icon icon={Alert02Icon} /></span>
+        <span data-storage-notice>{storageNotice({ signedIn: false, canStore: false })}</span>
+      </p>
+    </div>
   </div>
 
   <ul class="grid" data-grid hidden></ul>
