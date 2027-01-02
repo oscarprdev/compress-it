@@ -53,6 +53,9 @@ type Verifier interface {
 	// VerifyFresh is Verify without trusting an earlier good answer, for
 	// operations that must see a revoked or demoted account at once.
 	VerifyFresh(ctx context.Context, token string) (*Session, error)
+	// Revoke ends the token's session. A nil error means it is confirmed to be
+	// over. userID is a best effort, for the audit log.
+	Revoke(ctx context.Context, token string) (userID string, err error)
 }
 
 // Open is the server without an Auth Manager.
@@ -66,6 +69,9 @@ func (Open) Verify(context.Context, string) (*Session, error) { return nil, ErrU
 
 // VerifyFresh knows no tokens either.
 func (Open) VerifyFresh(context.Context, string) (*Session, error) { return nil, ErrUnauthorized }
+
+// Revoke has no session to end.
+func (Open) Revoke(context.Context, string) (string, error) { return "", ErrUnauthorized }
 
 // Manager checks tokens against Auth Manager's get-session endpoint and
 // remembers the answers for a short while, so a batch of uploads doesn't call it
@@ -151,6 +157,52 @@ func (m *Manager) refresh(ctx context.Context, key [sha256.Size]byte, token stri
 		m.remember(key, nil, err, cacheBad)
 	}
 	return s, err
+}
+
+// Revoke signs the token out at Auth Manager. Its 200 proves nothing, since it
+// answers that even when deleting the session fails, so the session is looked up
+// again.
+func (m *Manager) Revoke(ctx context.Context, token string) (string, error) {
+	key := sha256.Sum256([]byte(token))
+	userID := m.forget(key)
+
+	// Built from scratch: with a Cookie, Auth Manager would demand an Origin.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.cfg.URL+"/api/auth/sign-out", strings.NewReader("{}"))
+	if err != nil {
+		return userID, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-App-Id", m.cfg.AppID)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := m.client.Do(req)
+	if err != nil {
+		return userID, fmt.Errorf("auth manager: %w", err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return userID, fmt.Errorf("auth manager: sign-out: %s", res.Status)
+	}
+
+	switch _, err := m.lookup(ctx, token); {
+	case errors.Is(err, ErrUnauthorized):
+		m.remember(key, nil, ErrUnauthorized, cacheBad)
+		return userID, nil
+	case err == nil:
+		return userID, errors.New("auth manager: the session is still alive after sign-out")
+	default:
+		return userID, err
+	}
+}
+
+// forget drops the cached answer and says whose session it was, if it was known.
+func (m *Manager) forget(key [sha256.Size]byte) (userID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e, ok := m.cache[key]; ok && e.session != nil {
+		userID = e.session.UserID
+	}
+	delete(m.cache, key)
+	return userID
 }
 
 func (m *Manager) lookup(ctx context.Context, token string) (*Session, error) {

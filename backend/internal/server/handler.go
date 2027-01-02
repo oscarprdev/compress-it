@@ -56,6 +56,7 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 	h.mux.HandleFunc("/api/health", h.health)
 	h.mux.HandleFunc("/api/compress", h.compress)
 	h.mux.HandleFunc("/api/store", h.save)
+	h.mux.HandleFunc("/api/session", h.endSession)
 	// Otherwise unknown API paths reach the file server, which drops no-store.
 	h.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
