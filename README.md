@@ -29,7 +29,7 @@ Video and audio need `ffmpeg` on your `PATH` (`brew install ffmpeg`). Without it
 
 ## Run it
 
-Requirements: Go 1.25+ (older Go 1.21+ installs download it automatically), Node 22.23+.
+Requirements: Go 1.26+ (older Go 1.21+ installs download it automatically), Node 22.23+.
 
 ```sh
 make install   # frontend dependencies
