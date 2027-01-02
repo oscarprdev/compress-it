@@ -8,10 +8,9 @@ func TestSessionIsAdmin(t *testing.T) {
 		session *Session
 		want    bool
 	}{
-		{"admin", &Session{Role: "admin", Permissions: []string{"*"}}, true},
-		{"admin role without permissions", &Session{Role: "admin"}, true},
-		{"every permission but another role", &Session{Role: "member", Permissions: []string{"*"}}, false},
-		{"member", &Session{Role: "member", Permissions: []string{"bucket:store"}}, false},
+		{"admin", &Session{Role: "admin"}, true},
+		{"another role", &Session{Role: "member"}, false},
+		{"unknown role", &Session{Role: "owner"}, false},
 		{"not a member yet", &Session{}, false},
 		{"anonymous", nil, false},
 	}

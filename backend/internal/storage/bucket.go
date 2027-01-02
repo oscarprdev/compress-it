@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,7 +57,7 @@ func (b *Bucket) Put(ctx context.Context, name, contentType string, size int64, 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, b.base+"/v1/objects/"+escapeKey(key)+"?overwrite=false", body)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("bucket: %w", withoutURL(err))
 	}
 	// The service streams to R2, so it needs the length up front.
 	req.ContentLength = size
@@ -67,7 +68,7 @@ func (b *Bucket) Put(ctx context.Context, name, contentType string, size int64, 
 
 	res, err := b.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("bucket: %w", err)
+		return "", fmt.Errorf("bucket: %w", withoutURL(err))
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -76,14 +77,12 @@ func (b *Bucket) Put(ctx context.Context, name, contentType string, size int64, 
 	case res.StatusCode == http.StatusConflict:
 		return "", ErrExists
 	case res.StatusCode >= 300:
-		msg := strings.TrimSpace(string(data))
+		// The service's message may name the file, its code doesn't.
 		var e struct {
-			Error struct{ Code, Message string } `json:"error"`
+			Error struct{ Code string } `json:"error"`
 		}
-		if json.Unmarshal(data, &e) == nil && e.Error.Message != "" {
-			msg = e.Error.Code + ": " + e.Error.Message
-		}
-		return "", fmt.Errorf("bucket: PUT %s: %s: %s", key, res.Status, msg)
+		_ = json.Unmarshal(data, &e)
+		return "", fmt.Errorf("bucket: PUT: %s %s", res.Status, e.Error.Code)
 	}
 	return key, nil
 }
@@ -96,4 +95,14 @@ func escapeKey(key string) string {
 		parts[i] = url.PathEscape(p)
 	}
 	return strings.Join(parts, "/")
+}
+
+// withoutURL keeps only the cause of a url.Error, which repeats the URL and so
+// the file name. Errors from Put end up in logs.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }

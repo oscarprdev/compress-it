@@ -30,6 +30,11 @@ jobs:
         run: go vet ./...
       - name: Unit tests
         run: go test ./...
+      # Installed and then run, so the scan uses the Go version of go.mod.
+      - name: Vulnerabilities
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
   frontend:
     runs-on: ubuntu-latest
@@ -44,6 +49,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Vulnerabilities
+        run: npm audit --omit=dev --audit-level=high
       - name: Unit tests
         run: npm test
       - name: Build

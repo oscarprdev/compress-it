@@ -15,6 +15,10 @@
 
 const TOKEN_KEY = 'compress-it.token';
 
+/** Shown when the session couldn't be ended on the server. */
+export const SIGN_OUT_FAILED =
+  'You’re signed out here, but we couldn’t end your session on the server. It may still be active until it expires.';
+
 const MESSAGES = /** @type {Record<string, string>} */ ({
   INVALID_EMAIL_OR_PASSWORD: 'That email or password isn’t right.',
   EMAIL_NOT_VERIFIED: 'Verify your email first. We sent you a link.',
@@ -37,9 +41,14 @@ export function authMessage(status, code) {
  * Signs the admin in against Auth Manager (the Better Auth server shared by all
  * the apps) and keeps the bearer token it hands back in localStorage. There is
  * no sign-up here.
+ *
+ * Keeping it there is an accepted risk: a script injected into the page could
+ * read it. See "Accepted risk" in the README before adding any third-party code.
  */
 export class AuthClient {
   #config;
+  /** @type {Promise<boolean> | undefined} The sign-out under way or last done. */
+  #ending;
   #storage;
 
   /**
@@ -104,10 +113,27 @@ export class AuthClient {
     this.#storage.setItem(TOKEN_KEY, token);
   }
 
-  async signOut() {
+  /**
+   * Drops the token, then has the server end the session.
+   * @returns {Promise<boolean>} Whether the session is confirmed to be over.
+   */
+  signOut() {
     const token = this.token();
+    // A second click must not report success while the first is still asking.
+    if (!token) return this.#ending ?? Promise.resolve(true);
     this.forget();
-    if (token) await this.#call('POST', '/sign-out', {}, token).catch(() => undefined);
+    this.#ending = this.#revoke(token);
+    return this.#ending;
+  }
+
+  /** @param {string} token */
+  async #revoke(token) {
+    try {
+      const res = await fetch('/api/session', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      return res.status === 204;
+    } catch {
+      return false;
+    }
   }
 
   /**

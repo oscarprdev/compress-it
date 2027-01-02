@@ -34,12 +34,15 @@ type Handler struct {
 	auth      auth.Verifier // tells who the admin is
 	store     storage.Store // where saved files go, if anywhere
 	mux       *http.ServeMux
+	csp       string // Content-Security-Policy of every response
 
 	limits   Limits
 	requests *rateLimiter // anonymous compressions per client
 	signIns  *rateLimiter // failed token checks per client
-	queue    slots        // anonymous uploads being received or waiting
-	jobs     slots        // anonymous compressions running
+	// throttledLog keeps cut off clients from flooding the audit log.
+	throttledLog *rateLimiter
+	queue        slots // anonymous uploads being received or waiting
+	jobs         slots // anonymous compressions running
 }
 
 // New builds the HTTP handler with the default limits. staticDir may be empty
@@ -48,11 +51,16 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, store: storage.None{}, mux: http.NewServeMux()}
+	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, store: storage.None{}, mux: http.NewServeMux(), csp: contentSecurityPolicy(verifier.Config())}
 	h.WithLimits(DefaultLimits())
 	h.mux.HandleFunc("/api/health", h.health)
 	h.mux.HandleFunc("/api/compress", h.compress)
 	h.mux.HandleFunc("/api/store", h.save)
+	h.mux.HandleFunc("/api/session", h.endSession)
+	// Otherwise unknown API paths reach the file server, which drops no-store.
+	h.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	})
 	if staticDir != "" {
 		h.mux.Handle("/", http.FileServer(http.Dir(staticDir)))
 	}
@@ -60,6 +68,7 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.securityHeaders(w, r)
 	// Bounds how long a request body may trickle in.
 	h.readDeadline(w, r, h.limits.TransferTimeout)
 	h.mux.ServeHTTP(w, r)
@@ -72,7 +81,13 @@ func (h *Handler) WithLimits(l Limits) *Handler {
 	}
 	h.limits = l
 	h.requests = newRateLimiter(l.PerMinute)
-	h.signIns = newRateLimiter(l.PerMinute)
+	// Bad tokens stay limited even with no limit on anonymous compressions.
+	perMinute := l.PerMinute
+	if perMinute <= 0 {
+		perMinute = DefaultLimits().PerMinute
+	}
+	h.signIns = newRateLimiter(perMinute)
+	h.throttledLog = newRateLimiter(1)
 	h.jobs = newSlots(l.Jobs)
 	h.queue = newSlots(l.Jobs * queueFactor)
 	return h
@@ -106,19 +121,30 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config(), "store": h.store.Available(), "anonMaxBytes": h.limits.MaxBytes})
 }
 
+// authenticator is auth.Authenticate or auth.AuthenticateFresh.
+type authenticator func(auth.Verifier, *http.Request) (*auth.Session, int, string, error)
+
 // identify checks the bearer token, if one was sent. A nil session is an
 // anonymous caller. Checking an unknown token costs a call to Auth Manager, so
 // a client that keeps sending bad ones is cut off before making more.
-func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string) (*auth.Session, int, string) {
+func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string, authenticate authenticator) (*auth.Session, int, string) {
 	if auth.BearerToken(r) == "" || h.auth.Config() == nil {
 		return nil, 0, ""
 	}
 	if ok, wait := h.signIns.take(client); !ok {
 		retryAfter(w, wait)
+		h.throttled(client)
 		return nil, http.StatusTooManyRequests, "too many failed sign-ins, wait a minute and try again"
 	}
-	session, status, msg := auth.Authenticate(h.auth, r)
-	if status == 0 {
+	session, status, msg, cause := authenticate(h.auth, r)
+	switch status {
+	case http.StatusUnauthorized:
+		h.denied(client, "", "rejected_token")
+	case http.StatusBadGateway:
+		h.audit("auth.unavailable", "error", "err", cause)
+	}
+	// Only a rejected token counts: an outage is not the caller's fault.
+	if status != http.StatusUnauthorized {
 		h.signIns.refund(client)
 	}
 	return session, status, msg
@@ -158,15 +184,19 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "use PUT")
 		return
 	}
-	session, status, msg := h.identify(w, r, clientKey(r, h.limits.ClientIPHeader))
+	// A save outlives the request, so a cached sign-in is not enough.
+	client := clientKey(r, h.limits.ClientIPHeader)
+	session, status, msg := h.identify(w, r, client, auth.AuthenticateFresh)
 	switch {
 	case status != 0:
 		h.refuse(w, r, status, msg)
 		return
 	case session == nil:
+		h.denied(client, "", "no_session")
 		h.refuse(w, r, http.StatusUnauthorized, "sign in as admin to save files to the bucket")
 		return
 	case !session.IsAdmin():
+		h.denied(client, session.UserID, "not_admin")
 		h.refuse(w, r, http.StatusForbidden, "only the admin can save files to the bucket")
 		return
 	}
@@ -185,20 +215,23 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 	defer body.Close()
 	key, err := h.store.Put(r.Context(), name, r.Header.Get("Content-Type"), r.ContentLength, body)
 	if err != nil {
+		status, msg, reason := http.StatusBadGateway, "could not save the file to the bucket", "bucket_error"
 		var tooLarge *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooLarge):
-			writeError(w, http.StatusRequestEntityTooLarge, h.tooLarge(h.maxBytes))
+			status, msg, reason = http.StatusRequestEntityTooLarge, h.tooLarge(h.maxBytes), "too_large"
 		case errors.Is(err, storage.ErrInvalidName):
-			writeError(w, http.StatusBadRequest, "that file name can't be used")
+			status, msg, reason = http.StatusBadRequest, "that file name can't be used", "invalid_name"
 		case errors.Is(err, storage.ErrExists):
-			writeError(w, http.StatusConflict, "a file with that name is already in the bucket")
+			status, msg, reason = http.StatusConflict, "a file with that name is already in the bucket", "name_taken"
 		default:
-			h.log.Error("save to bucket", "name", name, "err", err)
-			writeError(w, http.StatusBadGateway, "could not save the file to the bucket")
+			h.log.Error("save to bucket", "err", err)
 		}
+		h.audit("bucket.save", "failed", "userId", session.UserID, "reason", reason)
+		writeError(w, status, msg)
 		return
 	}
+	h.audit("bucket.save", "ok", "userId", session.UserID)
 	writeJSON(w, http.StatusOK, map[string]string{"key": key})
 }
 
@@ -222,7 +255,7 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := clientKey(r, h.limits.ClientIPHeader)
-	session, status, msg := h.identify(w, r, client)
+	session, status, msg := h.identify(w, r, client, auth.Authenticate)
 	if status != 0 {
 		h.refuse(w, r, status, msg)
 		return
@@ -301,10 +334,10 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, compress.ErrTooManyPixels):
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("image is too large, the limit is %d megapixels", maxPixels/1_000_000))
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			h.log.Warn("compression timed out", "name", name, "format", formatID)
+			h.log.Warn("compression timed out", "format", formatID)
 			writeError(w, http.StatusUnprocessableEntity, "compressing this file took too long")
 		default:
-			h.log.Error("compress", "name", name, "format", formatID, "err", err)
+			h.log.Error("compress", "format", formatID, "err", err)
 			writeError(w, http.StatusUnprocessableEntity, "could not compress this file: "+err.Error())
 		}
 		return

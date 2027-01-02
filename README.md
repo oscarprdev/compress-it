@@ -29,7 +29,7 @@ Video and audio need `ffmpeg` on your `PATH` (`brew install ffmpeg`). Without it
 
 ## Run it
 
-Requirements: Go 1.25+ (older Go 1.21+ installs download it automatically), Node 22.23+.
+Requirements: Go 1.26+ (older Go 1.21+ installs download it automatically), Node 22.23+.
 
 ```sh
 make install   # frontend dependencies
@@ -91,12 +91,20 @@ There is no sign-up and no login wall. The page always offers **Admin sign in**;
 
 | Variable | Meaning |
 | --- | --- |
-| `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in |
+| `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in. It must be `https`, or `http` on a loopback address (`localhost`, `127.0.0.1`, `[::1]`): anything else is logged as an error and the sign-in stays off. The page cannot use an IPv6 address such as `[::1]`, because a Content-Security-Policy can't name one: use `localhost` or `127.0.0.1` |
 | `AUTH_APP_ID` | This app's slug in Auth Manager, default `compress-it` |
 
 Register the app in the Auth Manager dashboard first (slug `compress-it`, origins `https://compress-it-production.up.railway.app`, `http://localhost:4321` for `make dev` and `http://127.0.0.1:8080` for `make start`).
 
-The page signs in against Auth Manager directly, keeps the bearer token in `localStorage` and sends it as `Authorization: Bearer`. The server checks it with Auth Manager's `get-session` (answers are cached for a minute), checks the role on every request and answers 401 when the token is expired or unknown.
+The page signs in against Auth Manager directly, keeps the bearer token in `localStorage` and sends it as `Authorization: Bearer`. The server checks it with Auth Manager's `get-session`, checks the role on every request and answers 401 when the token is expired or unknown. Answers are cached for up to a minute, never past the session's own expiry, except for bucket saves, which always ask again. When Auth Manager can't be reached, the answer is 502 and nobody is treated as admin.
+
+Signing out goes through the server: `DELETE /api/session` ends the session at Auth Manager, checks that it is really gone and drops it from the server's cache. Saving to the bucket never relies on that cache, so a revoked or demoted admin is refused at once.
+
+### Accepted risk: the token is in `localStorage`
+
+Any script that runs on the page can read it. An injected script could copy the token and use it elsewhere, including in other apps of the same Auth Manager, until it expires (30 days, extended while used) or is revoked.
+
+What reduces it: the Content-Security-Policy only lets the page's own scripts run and only lets it talk to this server and Auth Manager, signing out ends the session at Auth Manager, and every bucket save checks the session again. Moving to an HttpOnly cookie would remove the risk and was decided against for now.
 
 Earlier versions kept one database per account (`compress-it:<userId>`). Those files move into the shared `compress-it` database the next time that user signs in, even if they are not an admin. The old database is removed only after the copy succeeds.
 
@@ -111,6 +119,21 @@ With a bucket set up, each card of the admin offers **Save to bucket**, which se
 | `BUCKET_FOLDER` | Folder inside the bucket, default `compress-it` |
 
 Saving needs both a bucket and `AUTH_URL`: without a sign-in nobody is the admin, so the server leaves it off. The server checks the role on every save, the page only hides the button.
+
+## Security headers and audit log
+
+Every response carries a Content-Security-Policy, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`, and API answers are `Cache-Control: no-store`. The policy allows no inline scripts or styles and no third-party origins besides Auth Manager, so a new external script, font or image host has to be added in `backend/internal/server/headers.go`.
+
+The server logs security events to stderr as `msg=audit` lines with `event`, `outcome` and, when known, `userId` and `reason`:
+
+| Event | When |
+| --- | --- |
+| `auth.denied` | A caller was refused (401, 403 or 429). Only these lines have the client address. A cut off client is logged once a minute |
+| `auth.unavailable` | Auth Manager couldn't answer |
+| `bucket.save` | The admin saved a file, or the save failed |
+| `session.revoked` | A sign-out was confirmed |
+
+Anonymous compressions are not logged, and no line holds a token, cookie, password, email or file name. Railway keeps the logs. There are no alerts yet.
 
 ## API
 
@@ -129,6 +152,12 @@ Body: raw file bytes
 Admin only. Saves a compressed file in the bucket and answers `{"key": "compress-it/photo.webp"}`: 401 without a session, 403 for another role, 404 when no bucket is set up and 409 when the name is taken.
 
 ```
+DELETE /api/session
+```
+
+Signs out the `Authorization: Bearer <token>` session. 204 when Auth Manager confirms it is over (also when it already was), 401 without a token or without a sign-in set up, 429 after too many attempts (confirmed ones count against the failed sign-in limit, outages don't) and 502 when it failed or couldn't be confirmed.
+
+```
 GET /api/health
 ```
 
@@ -142,7 +171,7 @@ backend/
   internal/compress     Compressor interface, image / media / archive strategies, pixel cap, service
   internal/auth         Verifier (Auth Manager or open), sessions and the admin role
   internal/storage      Store interface, my-r2-bucket strategy and a no-bucket one
-  internal/server       HTTP handler and the limits on anonymous callers
+  internal/server       HTTP handler, limits on anonymous callers, security headers and audit log
 frontend/
   src/pages/index.astro the only page
   src/components        Files, SignInDialog, Dropzone, Toaster, ConfirmDialog, Icon

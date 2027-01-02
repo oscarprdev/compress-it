@@ -11,7 +11,7 @@ RUN npm run build
 
 # 2. Build a static Go binary. "nodynamic" skips looking for system libwebp
 # and libavif, so WebP and AVIF always use the bundled WASM encoders.
-FROM golang:1.25-alpine AS api
+FROM golang:1.26.12-alpine AS api
 WORKDIR /api
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download

@@ -14,5 +14,10 @@
     "@fontsource-variable/sofia-sans-extra-condensed": "^6.0.1",
     "@hugeicons/core-free-icons": "^4.5.0",
     "astro": "^7.5.2"
+  },
+  "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domutils": "^4.2.0"
   }
 }

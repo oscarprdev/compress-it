@@ -1,6 +1,6 @@
 module github.com/oscarprdev/compress-it/backend
 
-go 1.25.0
+go 1.26.12
 
 require (
 	github.com/gen2brain/avif v0.6.0
