@@ -4,7 +4,9 @@ import (
 	"errors"
 	"flag"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -81,6 +83,9 @@ func newLimits(log *slog.Logger) server.Limits {
 		TransferTimeout: envDuration(log, "ANON_TRANSFER_TIMEOUT", d.TransferTimeout),
 		ClientIPHeader:  os.Getenv("CLIENT_IP_HEADER"),
 	}
+	if os.Getenv("PORT") != "" && l.ClientIPHeader == "" {
+		log.Warn("CLIENT_IP_HEADER is not set: behind a proxy, every visitor shares one rate limit")
+	}
 	log.Info("limits for anonymous users", "maxMB", l.MaxBytes>>20, "perMinute", l.PerMinute, "jobs", l.Jobs,
 		"jobTimeout", l.JobTimeout, "maxMegapixels", l.MaxPixels/1_000_000, "clientIPHeader", l.ClientIPHeader)
 	return l
@@ -90,8 +95,8 @@ func newLimits(log *slog.Logger) server.Limits {
 // and BUCKET_API_KEY are set. Files go under BUCKET_FOLDER (default
 // compress-it), where the other apps can see them.
 func newStore(log *slog.Logger, v auth.Verifier) storage.Store {
-	url, key := os.Getenv("BUCKET_URL"), os.Getenv("BUCKET_API_KEY")
-	if url == "" || key == "" {
+	bucketURL, key := os.Getenv("BUCKET_URL"), os.Getenv("BUCKET_API_KEY")
+	if bucketURL == "" || key == "" {
 		return storage.None{}
 	}
 	if v.Config() == nil {
@@ -100,21 +105,50 @@ func newStore(log *slog.Logger, v auth.Verifier) storage.Store {
 		return storage.None{}
 	}
 	folder := envString("BUCKET_FOLDER", "compress-it")
-	log.Info("saving to the bucket is on", "url", url, "folder", folder)
-	return storage.NewBucket(storage.BucketConfig{URL: url, APIKey: key, Folder: folder}, nil)
+	if !safeForTokens(bucketURL) {
+		// Only a warning: a private network address may be fine.
+		log.Warn("BUCKET_URL is not https, the bucket key travels unencrypted")
+	}
+	log.Info("saving to the bucket is on", "url", bucketURL, "folder", folder)
+	return storage.NewBucket(storage.BucketConfig{URL: bucketURL, APIKey: key, Folder: folder}, nil)
 }
 
 // newAuth picks the sign-in strategy: Auth Manager when AUTH_URL is set,
 // otherwise there is no sign-in and every caller is anonymous.
 func newAuth(log *slog.Logger) auth.Verifier {
-	url := os.Getenv("AUTH_URL")
-	if url == "" {
+	authURL := os.Getenv("AUTH_URL")
+	if authURL == "" {
 		log.Warn("AUTH_URL is not set, there is no admin sign-in")
 		return auth.Open{}
 	}
-	appID := envString("AUTH_APP_ID", "compress-it")
-	log.Info("admin sign-in through Auth Manager", "url", url, "app", appID)
-	return auth.NewManager(url, appID, nil)
+	if !safeForTokens(authURL) {
+		// The public compressor stays up.
+		log.Error("AUTH_URL must be https, or http on a loopback address: there is no admin sign-in")
+		return auth.Open{}
+	}
+	appID := os.Getenv("AUTH_APP_ID")
+	if appID == "" {
+		appID = "compress-it"
+	}
+	log.Info("admin sign-in through Auth Manager", "url", authURL, "app", appID)
+	return auth.NewManager(authURL, appID, nil)
+}
+
+// safeForTokens reports whether a token sent to rawURL stays private.
+func safeForTokens(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		ip := net.ParseIP(u.Hostname())
+		return u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
+	default:
+		return false
+	}
 }
 
 func envString(key, fallback string) string {

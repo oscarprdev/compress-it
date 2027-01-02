@@ -100,9 +100,12 @@ func NewManager(url, appID string, client *http.Client) *Manager {
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
+	// A redirect could carry the token somewhere else, or down to plain http.
+	noRedirect := *client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Manager{
 		cfg:    Config{URL: strings.TrimRight(url, "/"), AppID: appID},
-		client: client,
+		client: &noRedirect,
 		now:    time.Now,
 		cache:  map[[sha256.Size]byte]entry{},
 	}

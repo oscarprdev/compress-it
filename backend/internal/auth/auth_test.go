@@ -170,3 +170,29 @@ func TestOutageHidesTheUpstream(t *testing.T) {
 		t.Fatal("no cause to log")
 	}
 }
+
+// Go keeps Authorization on a redirect to the same host, even down to http.
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var followed atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			followed.Store(true)
+			w.Write([]byte(`{"user":{"id":"u1"}}`))
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	client := srv.Client()
+	m := NewManager(srv.URL, "compress-it", client)
+
+	if _, err := m.Verify(context.Background(), "live"); err == nil || errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("Verify = %v, want an upstream error", err)
+	}
+	if followed.Load() {
+		t.Fatal("the redirect was followed")
+	}
+	if client.CheckRedirect != nil {
+		t.Fatal("the caller's client was changed")
+	}
+}
