@@ -106,10 +106,13 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "auth": h.auth.Config(), "store": h.store.Available(), "anonMaxBytes": h.limits.MaxBytes})
 }
 
+// authenticator is auth.Authenticate or auth.AuthenticateFresh.
+type authenticator func(auth.Verifier, *http.Request) (*auth.Session, int, string)
+
 // identify checks the bearer token, if one was sent. A nil session is an
 // anonymous caller. Checking an unknown token costs a call to Auth Manager, so
 // a client that keeps sending bad ones is cut off before making more.
-func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string) (*auth.Session, int, string) {
+func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string, authenticate authenticator) (*auth.Session, int, string) {
 	if auth.BearerToken(r) == "" || h.auth.Config() == nil {
 		return nil, 0, ""
 	}
@@ -117,7 +120,7 @@ func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string
 		retryAfter(w, wait)
 		return nil, http.StatusTooManyRequests, "too many failed sign-ins, wait a minute and try again"
 	}
-	session, status, msg := auth.Authenticate(h.auth, r)
+	session, status, msg := authenticate(h.auth, r)
 	if status == 0 {
 		h.signIns.refund(client)
 	}
@@ -158,7 +161,8 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "use PUT")
 		return
 	}
-	session, status, msg := h.identify(w, r, clientKey(r, h.limits.ClientIPHeader))
+	// A save outlives the request, so a cached sign-in is not enough.
+	session, status, msg := h.identify(w, r, clientKey(r, h.limits.ClientIPHeader), auth.AuthenticateFresh)
 	switch {
 	case status != 0:
 		h.refuse(w, r, status, msg)
@@ -222,7 +226,7 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	client := clientKey(r, h.limits.ClientIPHeader)
-	session, status, msg := h.identify(w, r, client)
+	session, status, msg := h.identify(w, r, client, auth.Authenticate)
 	if status != 0 {
 		h.refuse(w, r, status, msg)
 		return

@@ -127,3 +127,29 @@ func TestAuthenticate(t *testing.T) {
 		t.Fatalf("query token: status %d, session %v, want an anonymous caller", status, s)
 	}
 }
+
+func TestCacheStopsAtSessionExpiry(t *testing.T) {
+	now := time.Now()
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		expires := now.Add(20 * time.Second).UTC().Format(time.RFC3339Nano)
+		w.Write([]byte(`{"user":{"id":"u1"},"session":{"expiresAt":"` + expires + `"}}`))
+	}))
+	defer srv.Close()
+	m := NewManager(srv.URL, "compress-it", srv.Client())
+	clock := now
+	m.now = func() time.Time { return clock }
+
+	if _, err := m.Verify(context.Background(), "live"); err != nil {
+		t.Fatal(err)
+	}
+	// Past the session's own expiry, well inside the cache's lifetime.
+	clock = now.Add(21 * time.Second)
+	if _, err := m.Verify(context.Background(), "live"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("Verify after expiry = %v, want ErrUnauthorized", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("Auth Manager was asked %d times, want 2", got)
+	}
+}

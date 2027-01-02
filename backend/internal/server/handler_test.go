@@ -209,3 +209,51 @@ func TestSaveToBucketIsAdminOnly(t *testing.T) {
 		t.Fatalf("no bucket: %d, want 404", res.status)
 	}
 }
+
+// changingManager is an Auth Manager whose answer to every token can be changed.
+func changingManager(t *testing.T, answer string) (*auth.Manager, func(status int, body string)) {
+	t.Helper()
+	type reply struct {
+		status int
+		body   string
+	}
+	current := new(atomic.Value)
+	current.Store(reply{http.StatusOK, answer})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		a := current.Load().(reply)
+		w.WriteHeader(a.status)
+		io.WriteString(w, a.body)
+	}))
+	t.Cleanup(srv.Close)
+	return auth.NewManager(srv.URL, "compress-it", srv.Client()), func(status int, body string) {
+		current.Store(reply{status, body})
+	}
+}
+
+const adminAnswer = `{"user":{"id":"u1"},"app":{"role":"admin"}}`
+
+// savesAfter warms the cache with an admin, changes what Auth Manager says and
+// expects the next save to answer want without storing anything.
+func savesAfter(t *testing.T, status int, body string, want int) {
+	t.Helper()
+	m, change := changingManager(t, adminAnswer)
+	store := &recordingStore{got: map[string]string{}}
+	srv := start(t, newHandler(m, Limits{}, nil).WithStore(store))
+
+	if res := post(t, srv, "t", "hi"); res.status != http.StatusOK {
+		t.Fatalf("warm up: %d %s", res.status, res.body)
+	}
+	change(status, body)
+	res := send(t, http.MethodPut, srv.URL+"/api/store?name=a.webp", "t", strings.NewReader("x"))
+	if res.status != want || len(store.got) != 0 {
+		t.Fatalf("save: %d %s, stored %v, want %d and nothing", res.status, res.body, store.got, want)
+	}
+}
+
+func TestSaveRefusesARevokedAdmin(t *testing.T) {
+	savesAfter(t, http.StatusOK, `null`, http.StatusUnauthorized)
+}
+
+func TestSaveRefusesADemotedAdmin(t *testing.T) {
+	savesAfter(t, http.StatusOK, `{"user":{"id":"u1"},"app":{"role":"member"}}`, http.StatusForbidden)
+}
