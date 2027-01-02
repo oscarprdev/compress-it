@@ -106,3 +106,14 @@ func TestNone(t *testing.T) {
 		t.Fatalf("Put = %v, want ErrDisabled", err)
 	}
 }
+
+// Errors end up in logs, which never hold file names.
+func TestErrorsDoNotNameTheFile(t *testing.T) {
+	for _, url := range []string{"127.0.0.1:1", "http://127.0.0.1:1"} {
+		b := NewBucket(BucketConfig{URL: url, APIKey: "k", Folder: "f"}, nil)
+		_, err := b.Put(context.Background(), "private.png", "image/png", 2, strings.NewReader("hi"))
+		if err == nil || strings.Contains(err.Error(), "private.png") {
+			t.Fatalf("%s: err = %v", url, err)
+		}
+	}
+}

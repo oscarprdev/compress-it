@@ -57,7 +57,7 @@ func (b *Bucket) Put(ctx context.Context, name, contentType string, size int64, 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, b.base+"/v1/objects/"+escapeKey(key)+"?overwrite=false", body)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("bucket: %w", withoutURL(err))
 	}
 	// The service streams to R2, so it needs the length up front.
 	req.ContentLength = size
@@ -68,13 +68,7 @@ func (b *Bucket) Put(ctx context.Context, name, contentType string, size int64, 
 
 	res, err := b.client.Do(req)
 	if err != nil {
-		// A url.Error repeats the URL, which holds the file name. Errors from
-		// here end up in logs, so only the cause is kept.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return "", fmt.Errorf("bucket: %w", err)
+		return "", fmt.Errorf("bucket: %w", withoutURL(err))
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -101,4 +95,14 @@ func escapeKey(key string) string {
 		parts[i] = url.PathEscape(p)
 	}
 	return strings.Join(parts, "/")
+}
+
+// withoutURL keeps only the cause of a url.Error, which repeats the URL and so
+// the file name. Errors from Put end up in logs.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
