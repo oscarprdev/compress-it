@@ -218,7 +218,7 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, storage.ErrExists):
 			status, msg, reason = http.StatusConflict, "a file with that name is already in the bucket", "name_taken"
 		default:
-			h.log.Error("save to bucket", "name", name, "err", err)
+			h.log.Error("save to bucket", "err", err)
 		}
 		h.audit("bucket.save", "failed", "userId", session.UserID, "reason", reason)
 		writeError(w, status, msg)
@@ -327,10 +327,10 @@ func (h *Handler) compress(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, compress.ErrTooManyPixels):
 			writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("image is too large, the limit is %d megapixels", maxPixels/1_000_000))
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
-			h.log.Warn("compression timed out", "name", name, "format", formatID)
+			h.log.Warn("compression timed out", "format", formatID)
 			writeError(w, http.StatusUnprocessableEntity, "compressing this file took too long")
 		default:
-			h.log.Error("compress", "name", name, "format", formatID, "err", err)
+			h.log.Error("compress", "format", formatID, "err", err)
 			writeError(w, http.StatusUnprocessableEntity, "could not compress this file: "+err.Error())
 		}
 		return

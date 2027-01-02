@@ -26,12 +26,9 @@ type Config struct {
 
 // Session is who a bearer token belongs to.
 type Session struct {
-	UserID      string
-	Email       string
-	Name        string
-	Role        string // role in this app, "" when the user is not a member yet
-	Permissions []string
-	ExpiresAt   time.Time // when the session ends, zero when not said
+	UserID    string
+	Role      string    // role in this app, "" when the user is not a member yet
+	ExpiresAt time.Time // when the session ends, zero when not said
 }
 
 // RoleAdmin is the role in this app that may save files to the bucket and is
@@ -179,16 +176,13 @@ func (m *Manager) lookup(ctx context.Context, token string) (*Session, error) {
 	// A signed-out token answers with a JSON null, which decodes to an empty body.
 	var body struct {
 		User *struct {
-			ID    string `json:"id"`
-			Email string `json:"email"`
-			Name  string `json:"name"`
+			ID string `json:"id"`
 		} `json:"user"`
 		Session *struct {
 			ExpiresAt string `json:"expiresAt"`
 		} `json:"session"`
 		App *struct {
-			Role        string   `json:"role"`
-			Permissions []string `json:"permissions"`
+			Role string `json:"role"`
 		} `json:"app"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&body); err != nil {
@@ -197,9 +191,9 @@ func (m *Manager) lookup(ctx context.Context, token string) (*Session, error) {
 	if body.User == nil || body.User.ID == "" {
 		return nil, ErrUnauthorized
 	}
-	s := &Session{UserID: body.User.ID, Email: body.User.Email, Name: body.User.Name}
+	s := &Session{UserID: body.User.ID}
 	if body.App != nil {
-		s.Role, s.Permissions = body.App.Role, body.App.Permissions
+		s.Role = body.App.Role
 	}
 	if body.Session != nil {
 		// Unreadable leaves it zero, and the cache keeps its usual lifetime.

@@ -44,7 +44,7 @@ func TestManagerVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.UserID != "u1" || s.Email != "ada@example.com" || s.Name != "Ada" || s.Role != "member" || len(s.Permissions) != 1 {
+	if s.UserID != "u1" || s.Role != "member" {
 		t.Fatalf("session = %+v", s)
 	}
 	if cfg := m.Config(); cfg.URL != srv.URL || cfg.AppID != "compress-it" {
@@ -114,7 +114,7 @@ func TestAuthenticate(t *testing.T) {
 	if s, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "")); status != 0 || s != nil {
 		t.Fatalf("no token: status %d, session %v, want an anonymous caller", status, s)
 	}
-	if s, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s.Name != "Ada" {
+	if s, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s.UserID != "u1" {
 		t.Fatalf("header token: status %d, session %+v", status, s)
 	}
 	if _, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer expired")); status != http.StatusUnauthorized {
