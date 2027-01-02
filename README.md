@@ -98,6 +98,8 @@ Register the app in the Auth Manager dashboard first (slug `compress-it`, origin
 
 The page signs in against Auth Manager directly, keeps the bearer token in `localStorage` and sends it as `Authorization: Bearer`. The server checks it with Auth Manager's `get-session` (answers are cached for a minute), checks the role on every request and answers 401 when the token is expired or unknown.
 
+Signing out goes through the server: `DELETE /api/session` ends the session at Auth Manager, checks that it is really gone and drops it from the server's cache. Saving to the bucket never relies on that cache, so a revoked or demoted admin is refused at once.
+
 Earlier versions kept one database per account (`compress-it:<userId>`). Those files move into the shared `compress-it` database the next time that user signs in, even if they are not an admin. The old database is removed only after the copy succeeds.
 
 ## The bucket
@@ -127,6 +129,12 @@ Body: raw file bytes
 ```
 
 Admin only. Saves a compressed file in the bucket and answers `{"key": "compress-it/photo.webp"}`: 401 without a session, 403 for another role, 404 when no bucket is set up and 409 when the name is taken.
+
+```
+DELETE /api/session
+```
+
+Signs out the `Authorization: Bearer <token>` session. 204 when Auth Manager confirms it is over (also when it already was), 401 without a token or without a sign-in set up, 429 after too many attempts (they count against the failed sign-in limit) and 502 when it failed or couldn't be confirmed.
 
 ```
 GET /api/health
