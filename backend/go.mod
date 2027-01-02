@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/gen2brain/avif v0.6.0
-	github.com/gen2brain/webp v0.5.5
+	github.com/gen2brain/webp v0.6.4
 )
 
 require (
