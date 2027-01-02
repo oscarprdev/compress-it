@@ -41,6 +41,9 @@ export function authMessage(status, code) {
  * Signs the admin in against Auth Manager (the Better Auth server shared by all
  * the apps) and keeps the bearer token it hands back in localStorage. There is
  * no sign-up here.
+ *
+ * Keeping it there is an accepted risk: a script injected into the page could
+ * read it. See "Accepted risk" in the README before adding any third-party code.
  */
 export class AuthClient {
   #config;

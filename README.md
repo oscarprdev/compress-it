@@ -100,6 +100,12 @@ The page signs in against Auth Manager directly, keeps the bearer token in `loca
 
 Signing out goes through the server: `DELETE /api/session` ends the session at Auth Manager, checks that it is really gone and drops it from the server's cache. Saving to the bucket never relies on that cache, so a revoked or demoted admin is refused at once.
 
+### Accepted risk: the token is in `localStorage`
+
+Any script that runs on the page can read it. An injected script could copy the token and use it elsewhere, including in other apps of the same Auth Manager, until it expires (30 days, extended while used) or is revoked.
+
+What reduces it: the Content-Security-Policy only lets the page's own scripts run and only lets it talk to this server and Auth Manager, signing out ends the session at Auth Manager, and every bucket save checks the session again. Moving to an HttpOnly cookie would remove the risk and was decided against for now.
+
 Earlier versions kept one database per account (`compress-it:<userId>`). Those files move into the shared `compress-it` database the next time that user signs in, even if they are not an admin. The old database is removed only after the copy succeeds.
 
 ## The bucket
