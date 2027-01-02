@@ -38,8 +38,10 @@ type Handler struct {
 	limits   Limits
 	requests *rateLimiter // anonymous compressions per client
 	signIns  *rateLimiter // failed token checks per client
-	queue    slots        // anonymous uploads being received or waiting
-	jobs     slots        // anonymous compressions running
+	// throttledLog keeps cut off clients from flooding the audit log.
+	throttledLog *rateLimiter
+	queue        slots // anonymous uploads being received or waiting
+	jobs         slots // anonymous compressions running
 }
 
 // New builds the HTTP handler with the default limits. staticDir may be empty
@@ -78,6 +80,7 @@ func (h *Handler) WithLimits(l Limits) *Handler {
 		perMinute = DefaultLimits().PerMinute
 	}
 	h.signIns = newRateLimiter(perMinute)
+	h.throttledLog = newRateLimiter(1)
 	h.jobs = newSlots(l.Jobs)
 	h.queue = newSlots(l.Jobs * queueFactor)
 	return h
@@ -123,11 +126,15 @@ func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string
 	}
 	if ok, wait := h.signIns.take(client); !ok {
 		retryAfter(w, wait)
+		h.throttled(client)
 		return nil, http.StatusTooManyRequests, "too many failed sign-ins, wait a minute and try again"
 	}
 	session, status, msg, cause := authenticate(h.auth, r)
-	if cause != nil {
-		h.log.Error("check sign-in", "err", cause)
+	switch status {
+	case http.StatusUnauthorized:
+		h.denied(client, "", "rejected_token")
+	case http.StatusBadGateway:
+		h.audit("auth.unavailable", "error", "err", cause)
 	}
 	// Only a rejected token counts: an outage is not the caller's fault.
 	if status != http.StatusUnauthorized {
@@ -171,15 +178,18 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A save outlives the request, so a cached sign-in is not enough.
-	session, status, msg := h.identify(w, r, clientKey(r, h.limits.ClientIPHeader), auth.AuthenticateFresh)
+	client := clientKey(r, h.limits.ClientIPHeader)
+	session, status, msg := h.identify(w, r, client, auth.AuthenticateFresh)
 	switch {
 	case status != 0:
 		h.refuse(w, r, status, msg)
 		return
 	case session == nil:
+		h.denied(client, "", "no_session")
 		h.refuse(w, r, http.StatusUnauthorized, "sign in as admin to save files to the bucket")
 		return
 	case !session.IsAdmin():
+		h.denied(client, session.UserID, "not_admin")
 		h.refuse(w, r, http.StatusForbidden, "only the admin can save files to the bucket")
 		return
 	}
@@ -198,20 +208,23 @@ func (h *Handler) save(w http.ResponseWriter, r *http.Request) {
 	defer body.Close()
 	key, err := h.store.Put(r.Context(), name, r.Header.Get("Content-Type"), r.ContentLength, body)
 	if err != nil {
+		status, msg, reason := http.StatusBadGateway, "could not save the file to the bucket", "bucket_error"
 		var tooLarge *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooLarge):
-			writeError(w, http.StatusRequestEntityTooLarge, h.tooLarge(h.maxBytes))
+			status, msg, reason = http.StatusRequestEntityTooLarge, h.tooLarge(h.maxBytes), "too_large"
 		case errors.Is(err, storage.ErrInvalidName):
-			writeError(w, http.StatusBadRequest, "that file name can't be used")
+			status, msg, reason = http.StatusBadRequest, "that file name can't be used", "invalid_name"
 		case errors.Is(err, storage.ErrExists):
-			writeError(w, http.StatusConflict, "a file with that name is already in the bucket")
+			status, msg, reason = http.StatusConflict, "a file with that name is already in the bucket", "name_taken"
 		default:
 			h.log.Error("save to bucket", "name", name, "err", err)
-			writeError(w, http.StatusBadGateway, "could not save the file to the bucket")
 		}
+		h.audit("bucket.save", "failed", "userId", session.UserID, "reason", reason)
+		writeError(w, status, msg)
 		return
 	}
+	h.audit("bucket.save", "ok", "userId", session.UserID)
 	writeJSON(w, http.StatusOK, map[string]string{"key": key})
 }
 
