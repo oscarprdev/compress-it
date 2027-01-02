@@ -80,3 +80,13 @@ test('signing in keeps the token', async () => {
   await auth.signIn('a@example.com', 'x');
   assert.equal(auth.token(), 'fresh');
 });
+
+test('a second sign-out waits for the first one instead of claiming success', async () => {
+  let answer = (/** @type {Response} */ _res) => {};
+  const { auth, calls } = setup(() => new Promise((resolve) => (answer = resolve)), 't');
+  const first = auth.signOut();
+  const second = auth.signOut();
+  answer(new Response(null, { status: 502 }));
+  assert.deepEqual(await Promise.all([first, second]), [false, false]);
+  assert.equal(calls.length, 1);
+});

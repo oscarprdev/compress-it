@@ -47,6 +47,8 @@ export function authMessage(status, code) {
  */
 export class AuthClient {
   #config;
+  /** @type {Promise<boolean> | undefined} The sign-out under way or last done. */
+  #ending;
   #storage;
 
   /**
@@ -115,10 +117,17 @@ export class AuthClient {
    * Drops the token, then has the server end the session.
    * @returns {Promise<boolean>} Whether the session is confirmed to be over.
    */
-  async signOut() {
+  signOut() {
     const token = this.token();
+    // A second click must not report success while the first is still asking.
+    if (!token) return this.#ending ?? Promise.resolve(true);
     this.forget();
-    if (!token) return true;
+    this.#ending = this.#revoke(token);
+    return this.#ending;
+  }
+
+  /** @param {string} token */
+  async #revoke(token) {
     try {
       const res = await fetch('/api/session', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
       return res.status === 204;
