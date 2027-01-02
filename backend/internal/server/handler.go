@@ -72,7 +72,12 @@ func (h *Handler) WithLimits(l Limits) *Handler {
 	}
 	h.limits = l
 	h.requests = newRateLimiter(l.PerMinute)
-	h.signIns = newRateLimiter(l.PerMinute)
+	// Bad tokens stay limited even with no limit on anonymous compressions.
+	perMinute := l.PerMinute
+	if perMinute <= 0 {
+		perMinute = DefaultLimits().PerMinute
+	}
+	h.signIns = newRateLimiter(perMinute)
 	h.jobs = newSlots(l.Jobs)
 	h.queue = newSlots(l.Jobs * queueFactor)
 	return h
@@ -107,7 +112,7 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 // authenticator is auth.Authenticate or auth.AuthenticateFresh.
-type authenticator func(auth.Verifier, *http.Request) (*auth.Session, int, string)
+type authenticator func(auth.Verifier, *http.Request) (*auth.Session, int, string, error)
 
 // identify checks the bearer token, if one was sent. A nil session is an
 // anonymous caller. Checking an unknown token costs a call to Auth Manager, so
@@ -120,8 +125,12 @@ func (h *Handler) identify(w http.ResponseWriter, r *http.Request, client string
 		retryAfter(w, wait)
 		return nil, http.StatusTooManyRequests, "too many failed sign-ins, wait a minute and try again"
 	}
-	session, status, msg := authenticate(h.auth, r)
-	if status == 0 {
+	session, status, msg, cause := authenticate(h.auth, r)
+	if cause != nil {
+		h.log.Error("check sign-in", "err", cause)
+	}
+	// Only a rejected token counts: an outage is not the caller's fault.
+	if status != http.StatusUnauthorized {
 		h.signIns.refund(client)
 	}
 	return session, status, msg

@@ -332,3 +332,42 @@ func TestDefaultLimits(t *testing.T) {
 		t.Fatalf("DefaultLimits = %+v", got)
 	}
 }
+
+// Turning the anonymous limit off must not open the door to guessing tokens.
+func TestBadTokensAreLimitedWithoutAnonymousLimits(t *testing.T) {
+	m, calls := fakeManager(t)
+	srv := start(t, newHandler(m, Limits{}, nil))
+
+	perMinute := DefaultLimits().PerMinute
+	for i := 0; i < perMinute; i++ {
+		if res := post(t, srv, fmt.Sprintf("junk-%d", i), "hi"); res.status != http.StatusUnauthorized {
+			t.Fatalf("token %d: %d, want 401", i, res.status)
+		}
+	}
+	if res := post(t, srv, "junk-last", "hi"); res.status != http.StatusTooManyRequests {
+		t.Fatalf("over the limit: %d, want 429", res.status)
+	}
+	if got := calls.Load(); got != int32(perMinute) {
+		t.Fatalf("Auth Manager was asked %d times, want %d", got, perMinute)
+	}
+	// Anonymous callers stay unlimited, as asked.
+	if res := post(t, srv, "", "hi"); res.status != http.StatusOK {
+		t.Fatalf("anonymous: %d", res.status)
+	}
+}
+
+func TestOutageDoesNotSpendSignInBudget(t *testing.T) {
+	m, change := changingManager(t, adminAnswer)
+	change(http.StatusInternalServerError, "")
+	srv := start(t, newHandler(m, Limits{PerMinute: 2}, nil))
+
+	for i := 0; i < 5; i++ {
+		if res := post(t, srv, "t", "hi"); res.status != http.StatusBadGateway {
+			t.Fatalf("during the outage, request %d: %d, want 502", i+1, res.status)
+		}
+	}
+	change(http.StatusOK, adminAnswer)
+	if res := post(t, srv, "t", "hi"); res.status != http.StatusOK {
+		t.Fatalf("after the outage: %d %s", res.status, res.body)
+	}
+}

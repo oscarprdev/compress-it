@@ -230,29 +230,30 @@ func (m *Manager) remember(key [sha256.Size]byte, s *Session, err error, ttl tim
 // Authenticate reads the bearer token of r and checks it. Signing in is
 // optional: without a token, or without an Auth Manager, the session is nil and
 // the caller is anonymous. A token that is sent must be good, otherwise it
-// returns the HTTP status and message to answer with.
-func Authenticate(v Verifier, r *http.Request) (*Session, int, string) {
+// returns the HTTP status and message to answer with. The error is why Auth
+// Manager could not be asked: log it, never send it.
+func Authenticate(v Verifier, r *http.Request) (*Session, int, string, error) {
 	return authenticate(v, r, v.Verify)
 }
 
 // AuthenticateFresh is Authenticate through VerifyFresh.
-func AuthenticateFresh(v Verifier, r *http.Request) (*Session, int, string) {
+func AuthenticateFresh(v Verifier, r *http.Request) (*Session, int, string, error) {
 	return authenticate(v, r, v.VerifyFresh)
 }
 
-func authenticate(v Verifier, r *http.Request, verify func(context.Context, string) (*Session, error)) (*Session, int, string) {
+func authenticate(v Verifier, r *http.Request, verify func(context.Context, string) (*Session, error)) (*Session, int, string, error) {
 	token := BearerToken(r)
 	if token == "" || v.Config() == nil {
-		return nil, 0, ""
+		return nil, 0, "", nil
 	}
 	s, err := verify(r.Context(), token)
 	switch {
 	case err == nil:
-		return s, 0, ""
+		return s, 0, "", nil
 	case errors.Is(err, ErrUnauthorized):
-		return nil, http.StatusUnauthorized, "your session has ended, sign in again"
+		return nil, http.StatusUnauthorized, "your session has ended, sign in again", nil
 	default:
-		return nil, http.StatusBadGateway, "could not check your sign-in: " + err.Error()
+		return nil, http.StatusBadGateway, "could not check your sign-in, try again in a moment", err
 	}
 }
 

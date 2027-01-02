@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -107,23 +108,23 @@ func TestAuthenticate(t *testing.T) {
 		return r
 	}
 
-	if s, status, _ := Authenticate(Open{}, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s != nil {
+	if s, status, _, _ := Authenticate(Open{}, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s != nil {
 		t.Fatalf("Open: status %d, session %v, want an anonymous caller", status, s)
 	}
-	if s, status, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "")); status != 0 || s != nil {
+	if s, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "")); status != 0 || s != nil {
 		t.Fatalf("no token: status %d, session %v, want an anonymous caller", status, s)
 	}
-	if s, status, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s.Name != "Ada" {
+	if s, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer live")); status != 0 || s.Name != "Ada" {
 		t.Fatalf("header token: status %d, session %+v", status, s)
 	}
-	if _, status, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer expired")); status != http.StatusUnauthorized {
+	if _, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer expired")); status != http.StatusUnauthorized {
 		t.Fatalf("expired token: status %d", status)
 	}
-	if _, status, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer broken")); status != http.StatusBadGateway {
+	if _, status, _, _ := Authenticate(m, req(http.MethodGet, "/api/compress", "Bearer broken")); status != http.StatusBadGateway {
 		t.Fatalf("auth manager down: status %d", status)
 	}
 	// A token in the URL never signs anyone in.
-	if s, status, _ := Authenticate(m, req(http.MethodPost, "/api/compress?token=live", "")); status != 0 || s != nil {
+	if s, status, _, _ := Authenticate(m, req(http.MethodPost, "/api/compress?token=live", "")); status != 0 || s != nil {
 		t.Fatalf("query token: status %d, session %v, want an anonymous caller", status, s)
 	}
 }
@@ -151,5 +152,21 @@ func TestCacheStopsAtSessionExpiry(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&calls); got != 2 {
 		t.Fatalf("Auth Manager was asked %d times, want 2", got)
+	}
+}
+
+func TestOutageHidesTheUpstream(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	m := NewManager(srv.URL, "compress-it", srv.Client())
+	srv.Close()
+	r := httptest.NewRequest(http.MethodGet, "/api/compress", nil)
+	r.Header.Set("Authorization", "Bearer live")
+
+	_, status, msg, cause := Authenticate(m, r)
+	if status != http.StatusBadGateway || strings.Contains(msg, srv.URL) || strings.Contains(msg, "auth manager") {
+		t.Fatalf("%d %q, want a 502 without upstream details", status, msg)
+	}
+	if cause == nil {
+		t.Fatal("no cause to log")
 	}
 }
