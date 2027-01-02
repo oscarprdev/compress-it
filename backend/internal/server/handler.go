@@ -34,6 +34,7 @@ type Handler struct {
 	auth      auth.Verifier // tells who the admin is
 	store     storage.Store // where saved files go, if anywhere
 	mux       *http.ServeMux
+	csp       string // Content-Security-Policy of every response
 
 	limits   Limits
 	requests *rateLimiter // anonymous compressions per client
@@ -50,11 +51,15 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 	if verifier == nil {
 		verifier = auth.Open{}
 	}
-	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, store: storage.None{}, mux: http.NewServeMux()}
+	h := &Handler{service: service, maxBytes: maxBytes, staticDir: staticDir, log: log, auth: verifier, store: storage.None{}, mux: http.NewServeMux(), csp: contentSecurityPolicy(verifier.Config())}
 	h.WithLimits(DefaultLimits())
 	h.mux.HandleFunc("/api/health", h.health)
 	h.mux.HandleFunc("/api/compress", h.compress)
 	h.mux.HandleFunc("/api/store", h.save)
+	// Otherwise unknown API paths reach the file server, which drops no-store.
+	h.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	})
 	if staticDir != "" {
 		h.mux.Handle("/", http.FileServer(http.Dir(staticDir)))
 	}
@@ -62,6 +67,7 @@ func New(service *compress.Service, maxBytes int64, staticDir string, log *slog.
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.securityHeaders(w, r)
 	// Bounds how long a request body may trickle in.
 	h.readDeadline(w, r, h.limits.TransferTimeout)
 	h.mux.ServeHTTP(w, r)

@@ -61,10 +61,11 @@ const testMaxBytes = 1 << 20
 
 // newHandler has every limit off unless limits says otherwise.
 func newHandler(v auth.Verifier, limits Limits, run func(context.Context, compress.Source) error) *Handler {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	service := compress.NewService(fakeCompressor{run: run})
-	return New(service, testMaxBytes, "", log, v).WithLimits(limits)
+	return New(service, testMaxBytes, "", discard(), v).WithLimits(limits)
 }
+
+func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func start(t *testing.T, h http.Handler) *httptest.Server {
 	t.Helper()
