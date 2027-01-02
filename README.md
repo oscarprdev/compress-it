@@ -91,7 +91,7 @@ There is no sign-up and no login wall. The page always offers **Admin sign in**;
 
 | Variable | Meaning |
 | --- | --- |
-| `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in. It must be `https`, or `http` on a loopback address (`localhost`, `127.0.0.1`, `[::1]`): anything else is logged as an error and the sign-in stays off |
+| `AUTH_URL` | Auth Manager URL, e.g. `https://tiny-auth-manager.vercel.app`. Empty means no sign-in. It must be `https`, or `http` on a loopback address (`localhost`, `127.0.0.1`, `[::1]`): anything else is logged as an error and the sign-in stays off. The page cannot use an IPv6 address such as `[::1]`, because a Content-Security-Policy can't name one: use `localhost` or `127.0.0.1` |
 | `AUTH_APP_ID` | This app's slug in Auth Manager, default `compress-it` |
 
 Register the app in the Auth Manager dashboard first (slug `compress-it`, origins `https://compress-it-production.up.railway.app`, `http://localhost:4321` for `make dev` and `http://127.0.0.1:8080` for `make start`).
@@ -155,7 +155,7 @@ Admin only. Saves a compressed file in the bucket and answers `{"key": "compress
 DELETE /api/session
 ```
 
-Signs out the `Authorization: Bearer <token>` session. 204 when Auth Manager confirms it is over (also when it already was), 401 without a token or without a sign-in set up, 429 after too many attempts (they count against the failed sign-in limit) and 502 when it failed or couldn't be confirmed.
+Signs out the `Authorization: Bearer <token>` session. 204 when Auth Manager confirms it is over (also when it already was), 401 without a token or without a sign-in set up, 429 after too many attempts (confirmed ones count against the failed sign-in limit, outages don't) and 502 when it failed or couldn't be confirmed.
 
 ```
 GET /api/health
