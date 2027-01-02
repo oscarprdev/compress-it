@@ -19,7 +19,7 @@ COPY backend/ ./
 RUN CGO_ENABLED=0 go build -tags nodynamic -trimpath -ldflags="-s -w" -o /out/compress-it ./cmd/server
 
 # 3. Small runtime with ffmpeg for video and audio.
-FROM alpine:3.22
+FROM alpine:3.25
 RUN apk add --no-cache ffmpeg ca-certificates \
   && adduser -D -H app
 WORKDIR /app
