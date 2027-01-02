@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -157,5 +158,34 @@ func TestSignOutIsAudited(t *testing.T) {
 		}
 		wantLogged(t, log, c.want...)
 		wantAbsent(t, log, "s3cret-token")
+	}
+}
+
+// Leaving the page must not keep the session alive.
+func TestSignOutFinishesWhenTheCallerLeaves(t *testing.T) {
+	f := &signOutManager{status: http.StatusOK, revokes: true}
+	manager := httptest.NewServer(f)
+	defer manager.Close()
+	h := newHandler(auth.NewManager(manager.URL, "compress-it", manager.Client()), Limits{}, nil)
+
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodDelete, "/api/session", nil).WithContext(gone)
+	req.Header.Set("Authorization", "Bearer t")
+	res := httptest.NewRecorder()
+	h.ServeHTTP(res, req)
+
+	if res.Code != http.StatusNoContent || !f.ended {
+		t.Fatalf("sign-out: %d, ended %v, want 204 and ended", res.Code, f.ended)
+	}
+}
+
+func TestFailedSignOutDoesNotSpendSignInBudget(t *testing.T) {
+	srv := withSignOut(t, &signOutManager{status: http.StatusInternalServerError}, Limits{PerMinute: 2})
+
+	for i := 0; i < 4; i++ {
+		if res := signOut(t, srv, "t"); res.status != http.StatusBadGateway {
+			t.Fatalf("attempt %d: %d, want 502", i+1, res.status)
+		}
 	}
 }

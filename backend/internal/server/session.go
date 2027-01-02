@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/oscarprdev/compress-it/backend/internal/auth"
@@ -25,16 +26,19 @@ func (h *Handler) endSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "not signed in")
 		return
 	}
-	// Never refunded: a junk token also ends in 204, so it can't be told apart
-	// from a real sign-out.
+	// Not refunded on 204: a junk token also ends there, so it can't be told
+	// apart from a real sign-out.
 	if ok, wait := h.signIns.take(client); !ok {
 		retryAfter(w, wait)
 		h.throttled(client)
 		writeError(w, http.StatusTooManyRequests, "too many attempts, wait a minute and try again")
 		return
 	}
-	userID, err := h.auth.Revoke(r.Context(), token)
+	// Finished even if the page is closed or reloaded meanwhile. The Auth
+	// Manager client has its own timeout.
+	userID, err := h.auth.Revoke(context.WithoutCancel(r.Context()), token)
 	if err != nil {
+		h.signIns.refund(client) // an outage is not the caller's fault
 		h.audit("auth.unavailable", "error", "userId", userID, "err", err)
 		writeError(w, http.StatusBadGateway, "could not confirm the sign-out")
 		return
