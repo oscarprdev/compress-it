@@ -6,17 +6,20 @@ export class SignInDialog {
   #form;
   #auth;
   #onDone;
+  #onSignOutFailed;
 
   /**
    * @param {HTMLDialogElement} dialog The element holding the form (data-signin-dialog).
    * @param {AuthClient} auth
    * @param {() => void} onDone Called once there is a session.
+   * @param {() => void} onSignOutFailed Called when a dismissed sign-in couldn't be undone.
    */
-  constructor(dialog, auth, onDone) {
+  constructor(dialog, auth, onDone, onSignOutFailed) {
     this.#dialog = dialog;
     this.#form = /** @type {HTMLFormElement} */ (dialog.querySelector('form'));
     this.#auth = auth;
     this.#onDone = onDone;
+    this.#onSignOutFailed = onSignOutFailed;
 
     this.#form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -60,7 +63,10 @@ export class SignInDialog {
     try {
       await this.#auth.signIn(email, password);
       // Dismissed while signing in: don't leave a session behind.
-      if (!this.#dialog.open) return await this.#auth.signOut();
+      if (!this.#dialog.open) {
+        if (!(await this.#auth.signOut())) this.#onSignOutFailed();
+        return;
+      }
       this.#onDone();
     } catch (err) {
       this.#error(err instanceof Error ? err.message : String(err));

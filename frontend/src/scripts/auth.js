@@ -15,6 +15,10 @@
 
 const TOKEN_KEY = 'compress-it.token';
 
+/** Shown when the session couldn't be ended on the server. */
+export const SIGN_OUT_FAILED =
+  'You’re signed out here, but we couldn’t end your session on the server. It may still be active until it expires.';
+
 const MESSAGES = /** @type {Record<string, string>} */ ({
   INVALID_EMAIL_OR_PASSWORD: 'That email or password isn’t right.',
   EMAIL_NOT_VERIFIED: 'Verify your email first. We sent you a link.',
@@ -104,10 +108,20 @@ export class AuthClient {
     this.#storage.setItem(TOKEN_KEY, token);
   }
 
+  /**
+   * Drops the token, then has the server end the session.
+   * @returns {Promise<boolean>} Whether the session is confirmed to be over.
+   */
   async signOut() {
     const token = this.token();
     this.forget();
-    if (token) await this.#call('POST', '/sign-out', {}, token).catch(() => undefined);
+    if (!token) return true;
+    try {
+      const res = await fetch('/api/session', { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      return res.status === 204;
+    } catch {
+      return false;
+    }
   }
 
   /**

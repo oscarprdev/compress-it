@@ -1,6 +1,6 @@
 import { isAdmin } from './access.js';
 import { App } from './app.js';
-import { AuthClient } from './auth.js';
+import { AuthClient, SIGN_OUT_FAILED } from './auth.js';
 import { CompressClient } from './compress-client.js';
 import { ConfirmDialog } from './confirm-dialog.js';
 import { Dropzone } from './dropzone.js';
@@ -58,8 +58,8 @@ async function resolveSession(auth, store) {
   const lost = moved ? '' : 'Your earlier files are safe but couldn’t be loaded. Sign in again to retry.';
   if (isAdmin(user)) return { admin: user, problem: lost };
 
-  await auth.signOut();
-  return { admin: null, problem: `Only admins can sign in here. You’ve been signed out. ${lost}`.trim() };
+  const ended = (await auth.signOut()) ? '' : SIGN_OUT_FAILED;
+  return { admin: null, problem: `Only admins can sign in here. You’ve been signed out. ${ended} ${lost}`.trim() };
 }
 
 async function boot() {
@@ -73,7 +73,7 @@ async function boot() {
     find('[data-user]').textContent = admin.email;
     find('[data-account]').hidden = false;
     find('[data-signout]').addEventListener('click', async () => {
-      await auth.signOut();
+      if (!(await auth.signOut())) sessionStorage.setItem(NOTICE_KEY, SIGN_OUT_FAILED);
       location.reload();
     });
   }
@@ -90,7 +90,12 @@ async function boot() {
   const toaster = new Toaster(find('[data-toaster]'));
   const dialog =
     auth && !admin
-      ? new SignInDialog(/** @type {HTMLDialogElement} */ (find('[data-signin-dialog]')), auth, () => location.reload())
+      ? new SignInDialog(
+          /** @type {HTMLDialogElement} */ (find('[data-signin-dialog]')),
+          auth,
+          () => location.reload(),
+          () => toaster.error(SIGN_OUT_FAILED),
+        )
       : undefined;
   bindSignIn(find('[data-signin]'), {
     signedIn: Boolean(admin),
